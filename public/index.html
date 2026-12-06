@@ -64,7 +64,23 @@
       <p class="muted small">A lista rola dentro do painel; o resto da página fica no lugar.</p>
     </section>
 
-    <section class="panel" aria-labelledby="h-chart">
+    <dialog id="add-pos-dialog" class="add-dialog" aria-labelledby="add-pos-title">
+  <form id="add-pos-form" method="dialog">
+    <h2 id="add-pos-title">Aumentar posição</h2>
+    <p>Ativo <strong id="add-pos-sym">—</strong> · valor atual <strong id="add-pos-cur">—</strong></p>
+    <p class="muted small">Percentual a acrescentar sobre o valor atual. Mínimo R$ 100.</p>
+    <div class="add-row">
+      <button type="button" id="add-pos-dec" class="rm-btn" aria-label="Diminuir percentual">−</button>
+      <label class="add-pct-label">%<input id="add-pos-pct" type="number" min="1" step="1" value="10" aria-label="Percentual a aumentar"></label>
+      <button type="button" id="add-pos-inc" class="rm-btn" aria-label="Aumentar percentual">+</button>
+    </div>
+    <p>Aumentar <output id="add-pos-pct-out">10</output>% → <strong>+<span id="add-pos-amount">—</span></strong></p>
+    <p id="add-pos-warn" class="muted small" aria-live="polite"></p>
+    <div class="add-actions"><button type="button" id="add-pos-cancel" class="rm-btn">Cancelar</button><button type="submit" class="rm-btn" id="add-pos-ok">Confirmar</button></div>
+  </form>
+</dialog>
+<dialog id="chart-dialog" class="chart-dialog" aria-label="Gráfico">
+    <section id="chart" class="panel" aria-labelledby="h-chart">
       <div class="panel-head">
         <h2 id="h-chart">Gráfico</h2>
         <div class="chart-controls">
@@ -79,6 +95,8 @@
       <div class="chart-wrap"><canvas id="cv"></canvas></div>
       <p id="chart-status" class="status" aria-live="polite"></p>
     </section>
+    <button type="button" id="chart-close" class="rm-btn chart-close" aria-label="Fechar gráfico">Fechar</button>
+    </dialog>
 
     <section class="panel" aria-labelledby="h-pos">
       <h2 id="h-pos">Posições</h2>

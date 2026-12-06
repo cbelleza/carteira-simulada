@@ -279,6 +279,10 @@ describe("saída", () => {
     assert.ok(ev.valueBRL >= MIN_ORDER_BRL);
     // não soma se já houve parcial (taken) nem se robotTopUp=false
     assert.ok(!/aumentar/.test(evaluate({ ...base, closes: uptrend(), priceBRLNow: 105, position: { ...pos, taken: true }, cashBRL: 50000 }).reason));
+    // NUNCA injeta capital numa posição com prejuízo (pnlPct < 0)
+    const losing = evaluate({ ...base, closes: uptrend(), priceBRLNow: 95, position: { qty: 10, avgBRL: 100 }, cashBRL: 50000, equityBRL: 50000, classExposureBRL: 1000 });
+    assert.notEqual(losing.action, "buy", losing.reason);
+    assert.ok(!/aumentar/.test(losing.reason));
   });
   it("robotBudgetPct: total investido não passa de % do patrimônio", () => {
     // equity=100000, caixa=90000 (já investido=10000); pct=50 -> robotRoom=40000; maxClassPct=100 p/ não bater classe

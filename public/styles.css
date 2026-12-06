@@ -131,6 +131,19 @@ button.autopilot[aria-pressed="true"]::before { background: currentColor; }
 .tbl { border-collapse: collapse; width: 100%; min-width: 700px; }
 .spark-cell { width: 44px; padding: 0 6px; }
 .spark-cell svg { display: block; }
+.spark-btn { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; line-height: 0; min-width: 24px; min-height: 24px; }
+.spark-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.chart-close { display: block; margin: 8px 0 0 auto; }
+.chart-dialog { border: 1px solid var(--line); border-radius: 12px; padding: 12px; width: min(960px, 95vw); max-width: 95vw; max-height: 92vh; background: var(--card, #fff); color: var(--ink); }
+.chart-dialog::backdrop { background: rgba(19, 23, 34, 0.45); }
+.add-dialog { border: 1px solid var(--line); border-radius: 12px; padding: 16px; width: min(360px, 92vw); background: var(--card, #fff); color: var(--ink); }
+.add-dialog::backdrop { background: rgba(19, 23, 34, 0.45); }
+.add-row { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 8px 0; }
+.add-pct-label { display: flex; align-items: center; gap: 4px; }
+.add-pct-label input { width: 90px; min-height: 32px; text-align: center; }
+.add-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.chart-dialog .panel { margin: 0; border: 0; }
+.chart-dialog .chart-wrap { height: min(60vh, 520px); }
 .tbl th {
   text-align: left; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
   color: var(--faint); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap;

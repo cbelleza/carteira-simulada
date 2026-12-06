@@ -230,7 +230,7 @@ function renderAll() {
       <td class="num ${pc == null ? "" : pc >= 0 ? "up" : "dn"}${tick}${staticTick}"${tickStyle}>${pc == null ? "—" : fmtPct(pc)}</td>
       <td class="num">${posTxt}</td>
       <td class="num">${sig}</td>
-      <td class="spark-cell">${mini}</td>
+      <td class="spark-cell"><button type="button" class="spark-btn" data-spark="${esc(s)}" aria-label="Ampliar mini-gráfico de ${esc(s)}">${mini}</button></td>
       <td class="num"><button type="button" class="rm-btn" data-rm="${esc(s)}" aria-label="Remover ${esc(s)} do monitor">×</button></td>
     </tr>`;
   }).join("");
@@ -607,24 +607,97 @@ $("pos-body").addEventListener("click", (e) => {
   const sell = e.target.closest("button[data-pos-sell]");
   if (sell) return sellAll(sell.dataset.posSell);
   const add = e.target.closest("button[data-pos-add]");
-  if (add) return addTo(add.dataset.posAdd);
+  if (add) return openAdd(add.dataset.posAdd);
 });
-// Aumentar posição manual (injeção de capital): +MIN_ORDER_BRL naquele ativo, mesmas guardas da compra manual.
-function addTo(sym) {
+// Aumentar posição manual (injeção de capital): popup pede % da posição atual (padrão 10, +/-).
+// value = valor atual da posição × pct; piso MIN_ORDER_BRL; cap caixa; mesmas guardas da compra manual.
+function addCurrentValueBRL(sym) {
+  const pos = sim.positions[sym];
+  const pb = freshPrice(sym);
+  return pos && pb != null ? pos.qty * pb : null;
+}
+function openAdd(sym) {
+  const dlg = $("add-pos-dialog");
+  if (!dlg || !sim.positions[sym]) return;
+  $("add-pos-sym").textContent = sym;
+  $("add-pos-cur").textContent = fmtBRL(addCurrentValueBRL(sym) ?? 0);
+  $("add-pos-pct").value = 10;
+  paintAddPreview();
+  if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+}
+// Validação de momento (sem LLM; usa `evaluate`/`st.lastEvals`, o mesmo núcleo do robô).
+// blocks = impede; warnings = avisa "não é o momento". Recheck na execução.
+function validateAdd(sym, pct) {
+  const pos = sim.positions[sym], pb = freshPrice(sym), ev = st.lastEvals[sym];
+  const blocks = [], warnings = [];
+  if (!pos || !(pos.qty > 0)) blocks.push("sem posição aberta");
+  if (pb == null) { const s = sessionStatus(sym, st.cls[sym]); blocks.push(s.open ? "sem cotação fresca" : `mercado fechado (${s.label})`); }
+  const cur = pos && pb != null ? pos.qty * pb : 0;
+  const value = Math.max(MIN_ORDER_BRL, cur * Math.max(0, Number(pct) || 0) / 100);
+  if (value < MIN_ORDER_BRL) blocks.push(`mínimo R$ ${fmt(MIN_ORDER_BRL, 0)}`);
+  if (value > sim.cash + 1e-9) blocks.push("caixa insuficiente");
+  // sinal de momento (mesma régua do robô; `ev` do último `evaluate`)
+  let signal = "";
+  if (ev && ev.action) {
+    if (ev.action === "sell") warnings.push(`robô sinaliza SAÍDA (${ev.reason})`);
+    else if (ev.action === "hold" && !/posição mantida/.test(ev.reason || "")) warnings.push(`não é o momento (${ev.reason})`);
+    else if (ev.action === "buy") signal = `robô sinaliza entrada (${ev.reason})`;
+    else signal = `posição ok (${ev.reason || "mantida"})`;
+  } else signal = "sem sinal do robô ainda (ative/rode o robô p/ checar momento)";
+  return { ok: blocks.length === 0, blocks, warnings, value, cur, signal, ev };
+}
+function paintAddPreview() {
+  const sym = $("add-pos-sym").textContent;
+  const pct = Math.max(1, Number(parseNum($("add-pos-pct").value)) || 0);
+  $("add-pos-pct-out").textContent = String(pct);
+  const v = validateAdd(sym, pct);
+  $("add-pos-amount").textContent = fmtBRL(Math.min(v.value, sim.cash));
+  const msg = v.blocks.length ? `Bloqueado: ${v.blocks.join("; ")}.`
+    : v.warnings.length ? `⚠ Não é o momento: ${v.warnings.join("; ")}. Confirma mesmo assim?`
+    : `✓ ${v.signal}. Confirma?`;
+  $("add-pos-warn").textContent = msg;
+  $("add-pos-warn").className = "muted small " + (v.blocks.length ? "dn" : v.warnings.length ? "warn" : "up");
+  $("add-pos-ok").disabled = v.blocks.length > 0; // warnings não bloqueiam; user confirma
+}
+$("add-pos-dec").addEventListener("click", () => { $("add-pos-pct").value = Math.max(1, (Number(parseNum($("add-pos-pct").value)) || 10) - 1); paintAddPreview(); });
+$("add-pos-inc").addEventListener("click", () => { $("add-pos-pct").value = (Number(parseNum($("add-pos-pct").value)) || 10) + 1; paintAddPreview(); });
+$("add-pos-pct").addEventListener("input", paintAddPreview);
+$("add-pos-cancel").addEventListener("click", () => $("add-pos-dialog").close());
+$("add-pos-form").addEventListener("submit", (e) => { e.preventDefault(); addTo($("add-pos-sym").textContent, Number(parseNum($("add-pos-pct").value)) || 10); $("add-pos-dialog").close(); });
+function addTo(sym, pct = 10) {
   const s = sym, q = st.quotes[s];
   const pb = freshPrice(s);
   if (pb == null) {
     const sess = sessionStatus(s, st.cls[s]);
     return tradeMsg(sess.open ? "Sem cotação válida (ou antiga demais) — aguarde a próxima consulta." : `Mercado fechado (${sess.label}) — ${sess.detail}.`, true);
   }
-  const value = MIN_ORDER_BRL;
+  const pos = sim.positions[s];
+  if (!pos || !(pos.qty > 0)) return tradeMsg("Sem posição para aumentar.", true);
+  const v = validateAdd(s, pct); // rechecka momento + limites na hora da operação
+  if (!v.ok) return tradeMsg(`Aumentar bloqueado: ${v.blocks.join("; ")}.`, true);
+  const value = Math.max(MIN_ORDER_BRL, v.cur * Math.max(0, pct) / 100); // % da posição atual
   if (value > sim.cash + 1e-9) return tradeMsg(ERR_MSG.saldo_insuficiente || "saldo_insuficiente", true);
-  const r = buyByValue(sim, s, value, pb, { cur: currencyOf(s, q), at: Date.now() });
+  const r = buyByValue(sim, s, Math.min(value, sim.cash), pb, { cur: currencyOf(s, q), at: Date.now() });
   if (!r.ok) return tradeMsg(ERR_MSG[r.error] || r.error, true);
   saveState(sim);
   renderAll();
-  tradeMsg(`Aumentado: +${fmtBRL(r.trade.valueBRL)} em ${s} · ${fmtQty(r.trade.qty)} @ ${fmtBRL(pb)}.`);
+  const aviso = v.warnings.length ? ` ⚠ (${v.warnings.join("; ")})` : "";
+  tradeMsg(`Aumentado +${pct}%: +${fmtBRL(r.trade.valueBRL)} em ${s} · ${fmtQty(r.trade.qty)} @ ${fmtBRL(pb)}.${aviso}`);
 }
+
+// Popup com o gráfico: mini-gráfico clicável abre <dialog id="chart-dialog"> com `#cv`.
+// Gráfico removido da tela principal; só existe no popup. Fechar: botão, Esc, backdrop.
+function openChart(sym) {
+  const dlg = $("chart-dialog");
+  if (!dlg) return;
+  if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+  if (sym && sym !== st.sel && watch.includes(sym)) return selectSym(sym); // selectSym -> renderAll + loadChart
+  renderAll();
+  loadChart();
+  requestAnimationFrame(() => window.dispatchEvent(new Event("resize"))); // ResizeObserver reajusta `#cv` no popup
+}
+$("chart-close").addEventListener("click", () => $("chart-dialog").close());
+$("chart-dialog").addEventListener("click", (e) => { if (e.target === $("chart-dialog")) $("chart-dialog").close(); });
 
 // ---------- eventos ----------
 $("add-form").addEventListener("submit", (e) => { e.preventDefault(); addSym($("add-sym").value); $("add-sym").value = ""; });
@@ -637,6 +710,8 @@ $("search-results").addEventListener("click", (e) => {
   if (hit) addSym(hit.s.split(":").pop());
 });
 $("watch-body").addEventListener("click", (e) => {
+  const sp = e.target.closest("button[data-spark]");
+  if (sp) { e.stopPropagation(); return openChart(sp.dataset.spark); }
   const rm = e.target.closest("button[data-rm]");
   const tr = e.target.closest("tr[data-sym]");
   if (rm) {

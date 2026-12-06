@@ -241,7 +241,8 @@ export function evaluate({
     if (cfg.timeStopMin > 0 && position.openedAt && now - position.openedAt >= cfg.timeStopMin * 60000)
       return sell(`time stop (aberta há ${Math.round((now - position.openedAt) / 60000)}min)`, position.qty);
     // sem saída: se robotTopUp, pode somar mais capital na posição (fall-through p/ condições de entrada + caps)
-    if (!(cfg.robotTopUp !== false && !position.taken))
+    // ... MAS NUNCA numa posição com prejuízo (pnlPct < 0): não injeta capital em ativo perdedor.
+    if (!(cfg.robotTopUp !== false && !position.taken && (pnlPct == null || pnlPct >= 0)))
       return hold(pnlPct != null ? `posição mantida (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(1)}%)` : "posição mantida");
   }
   const mantida = () => hold(heldPnl != null ? `posição mantida (${heldPnl >= 0 ? "+" : ""}${heldPnl.toFixed(1)}%)` : "posição mantida");
