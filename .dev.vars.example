@@ -1,0 +1,7 @@
+# Exemplo — copie para .dev.vars e preencha. NUNCA commite o .dev.vars.
+# Só desenvolvimento local: o plugin do Vite serve este token via /env.js em dev.
+# Em produção nenhum token é servido pelo Worker; o usuário pode colar o
+# token gratuito dele no campo "Token Brapi" da tela (fica só no navegador).
+
+# Token Brapi (gráficos EUA/BDR/IBOV e várias B3 puras). Grátis em brapi.dev.
+BRAPI_API_TOKEN=

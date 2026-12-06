@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e7490">
+<meta name="description" content="Carteira simulada: monitor de mercado, compra/venda fictícia e robô simulado por regras. Educacional, sem recomendação.">
+<title>Carteira Simulada</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/styles.css?v=dev">
+<script src="/env.js"></script>
+<script type="importmap">
+{ "imports": { "lightweight-charts": "/vendor/lightweight-charts.standalone.production.js?v=dev" } }
+</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <h1>Carteira Simulada</h1>
+    <span class="badge">paper trading</span>
+  </div>
+  <div class="top-actions">
+    <span id="conn" class="conn" role="status">conectando…</span>
+    <span id="updated" class="muted"></span>
+    <details class="tokbox">
+      <summary>Token Brapi</summary>
+      <input id="tok" type="password" autocomplete="off" placeholder="token gratuito (opcional)" aria-label="Token Brapi gratuito">
+    </details>
+    <button id="btn-reset" type="button" class="danger-ghost">Resetar simulação</button>
+  </div>
+</header>
+
+<section class="kpis" aria-label="Resumo da carteira">
+  <div class="kpi kpi-main"><span>Patrimônio</span><strong id="k-equity">—</strong><small id="k-return"></small></div>
+  <div class="kpi"><span>Caixa livre</span><strong id="k-cash">—</strong><small id="k-cashpct"></small></div>
+  <div class="kpi"><span>Em posições</span><strong id="k-invested">—</strong><small>a mercado</small></div>
+  <div class="kpi"><span>Lucro realizado</span><strong id="k-realized">—</strong><small>operações encerradas</small></div>
+  <div class="kpi"><span>Lucro aberto</span><strong id="k-open">—</strong><small>posições atuais</small></div>
+  <div class="kpi"><span>Resultado total</span><strong id="k-total">—</strong><small id="k-initial"></small></div>
+</section>
+<p id="unpriced" class="warn" hidden>Sem preço atualizado para alguma posição: patrimônio parcial, sem número inventado.</p>
+
+<div class="layout">
+  <main class="col-main">
+    <section class="panel" aria-labelledby="h-monitor">
+      <div class="panel-head">
+        <h2 id="h-monitor">Monitor</h2>
+        <form id="add-form">
+          <input id="add-sym" type="text" placeholder="PETR4, AAPL, BTC…" aria-label="Símbolo para adicionar" autocomplete="off">
+          <button type="submit">Adicionar</button>
+          <button id="btn-search" type="button">Buscar</button>
+        </form>
+      </div>
+      <div id="search-results" class="search-results" hidden></div>
+      <div class="tblwrap monitor-wrap" tabindex="0" aria-label="Lista do monitor com rolagem própria">
+        <table class="tbl" id="watch-table">
+          <thead><tr><th>Ativo</th><th>Sessão</th><th class="num">Preço</th><th class="num">Variação</th><th class="num">Posição</th><th class="num">Sinal do robô</th><th>Mini</th><th><span class="sr-only">Remover</span></th></tr></thead>
+          <tbody id="watch-body"></tbody>
+        </table>
+      </div>
+      <p id="watch-status" class="status" aria-live="polite"></p>
+      <p class="muted small">A lista rola dentro do painel; o resto da página fica no lugar.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="h-chart">
+      <div class="panel-head">
+        <h2 id="h-chart">Gráfico</h2>
+        <div class="chart-controls">
+          <span id="ohlc" class="ohlc"></span>
+          <select id="range" aria-label="Período do gráfico">
+            <option>1D</option><option>1W</option><option>1M</option><option selected>3M</option><option>YTD</option><option>1Y</option><option>5Y</option><option value="All">Tudo</option>
+          </select>
+          <button type="button" data-type="candles" class="seg is-on">Velas</button>
+          <button type="button" data-type="line" class="seg">Linha</button>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="cv"></canvas></div>
+      <p id="chart-status" class="status" aria-live="polite"></p>
+    </section>
+
+    <section class="panel" aria-labelledby="h-pos">
+      <h2 id="h-pos">Posições</h2>
+      <div class="tblwrap">
+        <table class="tbl">
+          <thead><tr><th>Ativo</th><th class="num">Qtd</th><th class="num">Preço médio</th><th class="num">Atual</th><th class="num">Valor</th><th class="num">Resultado</th><th><span class="sr-only">Ações</span></th></tr></thead>
+          <tbody id="pos-body"></tbody>
+        </table>
+      </div>
+      <p id="pos-empty" class="muted">Nenhuma posição ainda. Use “Operar” ou ative o autopiloto ao lado.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="h-trades">
+      <h2 id="h-trades">Histórico</h2>
+      <div class="tblwrap">
+        <table class="tbl">
+          <thead><tr><th>Quando</th><th>Ativo</th><th>Lado</th><th class="num">Qtd</th><th class="num">Preço (R$)</th><th class="num">Valor</th><th class="num">Resultado</th><th>Origem</th></tr></thead>
+          <tbody id="trades-body"></tbody>
+        </table>
+      </div>
+      <p id="trades-empty" class="muted">Nenhuma operação ainda. Compras e vendas aparecem aqui com horário, origem e resultado.</p>
+    </section>
+  </main>
+
+  <aside class="col-side">
+    <section class="panel accent" aria-labelledby="h-bot">
+      <h2 id="h-bot">Robô simulado</h2>
+      <button id="btn-autopilot" type="button" class="autopilot" aria-pressed="false">Ativar autopiloto (simulado)</button>
+      <p id="bot-status" class="status" aria-live="polite">Autopiloto desligado — nenhuma ordem nova.</p>
+      <p id="bot-reasons" class="muted small"></p>
+      <details class="bot-advanced">
+        <summary>Ajustes</summary>
+        <div class="cfg-grid">
+          <label class="cfg-wide">Estratégia
+            <select id="cfg-mode">
+              <option value="trend">Tendência (diário)</option>
+              <option value="intraday">Intraday (15m)</option>
+            </select>
+          </label>
+          <label>Stop loss (%)<input id="cfg-stop" type="number" min="1" max="50" step="0.5"></label>
+          <label>Alvo (%)<input id="cfg-take" type="number" min="1" max="100" step="0.5"></label>
+          <label>Máx. posições<input id="cfg-maxpos" type="number" min="1" max="20" step="1"></label>
+          <label title="Quanto do patrimônio o robô pode ter investido no total (não só caixa). Ajustável mesmo com o robô rodando.">Alocação robô %<input id="cfg-robot-budget" type="number" min="1" max="1000" step="5"></label>
+          <label>Cooldown (min)<input id="cfg-cooldown" type="number" min="0" step="5"></label>
+          <label>Rodada (seg)<input id="cfg-interval" type="number" min="15" step="5"></label>
+          <label>Vol. máx. (%)<input id="cfg-vol" type="number" min="1" max="100" step="0.5"></label>
+        </div>
+        <label class="field">Mercado do robô
+          <select id="cfg-market">
+            <option value="all">Todos</option>
+            <option value="crypto">Cripto 24h</option>
+            <option value="b3">B3</option>
+            <option value="us">EUA</option>
+            <option value="cfd">Ouro/CFD</option>
+            <option value="unknown">Outros</option>
+          </select>
+        </label>
+        <p id="market-hint" class="muted small"></p>
+        <button id="btn-analyze" type="button" class="primary">Analisar oportunidades agora</button>
+        <h3>Melhores sinais agora</h3>
+        <ol id="opp-list" class="opp-list"><li class="muted">Rode “Analisar” ou ative o autopiloto.</li></ol>
+        <h3>Registro do robô</h3>
+        <ol id="bot-log" class="bot-log"><li class="muted">Sem operações do robô ainda.</li></ol>
+      </details>
+    </section>
+
+    <section class="panel" aria-labelledby="h-trade">
+      <h2 id="h-trade">Operar <span id="trade-sym" class="sym-name"></span></h2>
+      <label class="field">Ativo
+        <select id="trade-picker" aria-label="Ativo para operar"></select>
+      </label>
+      <p class="trade-price"><strong id="trade-price">—</strong> <span id="trade-price-brl" class="muted"></span><br><small id="trade-quote-when" class="muted"></small></p>
+      <label class="field">Valor da compra (R$)
+        <input id="buy-value" type="text" inputmode="decimal" placeholder="5.000,00">
+      </label>
+      <div class="quick-row" role="group" aria-label="Valores rápidos de compra">
+        <button type="button" data-buy="1000">R$ 1.000</button>
+        <button type="button" data-buy="5000">R$ 5.000</button>
+        <button type="button" data-buy="10000">R$ 10.000</button>
+      </div>
+      <p id="buy-preview" class="muted small"></p>
+      <button id="btn-buy" type="button" class="primary">Comprar (simulado)</button>
+      <label class="field">Quantidade da venda
+        <input id="sell-qty" type="text" inputmode="decimal" placeholder="0,5">
+      </label>
+      <div class="pct-row" role="group" aria-label="Percentual da posição">
+        <button type="button" data-pct="25">25%</button>
+        <button type="button" data-pct="50">50%</button>
+        <button type="button" data-pct="100">Tudo</button>
+      </div>
+      <button id="btn-sell" type="button" class="danger">Vender (simulado)</button>
+      <p id="trade-msg" class="status" aria-live="polite"></p>
+      <p class="muted small">Preço válido por 10 min. Taxa zero; frações permitidas.</p>
+    </section>
+  </aside>
+</div>
+
+<footer class="foot">
+  <p>Simulador educacional com dados gratuitos de mercado (atraso conforme a fonte). Não é recomendação de investimento e não executa ordens reais. Robô opera apenas sobre o saldo fictício deste navegador (localStorage). Sem garantia de lucro.</p>
+</footer>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

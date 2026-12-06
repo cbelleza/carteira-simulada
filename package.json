@@ -1,0 +1,21 @@
+{
+  "name": "carteira-simulada",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Monitor de mercado + carteira simulada + robô simulado por regras (frontend + Worker mínimo)",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "dev:w": "wrangler dev --port 8788",
+    "build": "node scripts/build.mjs",
+    "deploy": "wrangler deploy",
+    "test": "node --test --test-force-exit tests/*.test.js",
+    "check": "for f in worker.js srv/*.js public/sw.js public/src/*.js tests/*.js scripts/*.mjs vite.config.js; do node --check \"$f\" || exit 1; done",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "vite": "latest",
+    "wrangler": "latest"
+  }
+}

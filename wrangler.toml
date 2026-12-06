@@ -1,0 +1,13 @@
+# Carteira Simulada — Worker serve frontend (dist/) + API mínima de mercado.
+# Sem D1: carteira/robô ficam no navegador. Local: ./start.sh ou npm run dev:w (:8788).
+name = "carteira-simulada"
+main = "worker.js"
+compatibility_date = "2026-09-30"
+
+[dev]
+port = 8788
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/*"]

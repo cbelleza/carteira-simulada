@@ -1,0 +1,10 @@
+node_modules/
+package-lock.json
+.wrangler/
+.dev.vars
+dist/
+.DS_Store
+*.log
+
+# Screenshots de review (gerados pela skill impeccable; não versionar)
+.impeccable/review/

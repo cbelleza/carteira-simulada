@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": [
+    "@dietrichgebert/ponytail"
+  ],
+  "watcher": {
+    "ignore": [
+      "node_modules/**",
+      ".wrangler/**",
+      ".git/**",
+      "public/vendor/**",
+      "icons/**"
+    ]
+  }
+}

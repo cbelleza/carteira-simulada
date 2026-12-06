@@ -1,0 +1,128 @@
+# Carteira Simulada — monitor, compra/venda fictícia e robô por regras
+
+Paper trading no navegador: acompanhe cripto, B3 e EUA ao vivo (fontes gratuitas do `trading-stock`), opere com **saldo fictício de R$ 100.000** e deixe um robô simulado comprar/vender sozinho pelas regras abaixo. Tudo fica em `localStorage` — sem login, sem D1, sem ordem real, sem chave de corretora. Conteúdo educacional, sem recomendação de investimento e sem garantia de lucro. Para operar outro ativo, clique na linha do monitor ou escolha no seletor **Ativo** do painel Operar.
+
+## Executar
+
+```bash
+./start.sh       # UI http://localhost:5173 (Vite/HMR) + API http://localhost:8788 (Worker mínimo)
+npm test         # node:test, zero deps (carteira + robô + providers)
+npm run check    # syntax de worker|srv|public|tests|scripts
+npm run smoke    # GET root/sw.js e confere o hash PWA (SMOKE_URL personalize a URL)
+```
+
+Sem o Worker de pé (`npm run dev` sozinho), o monitor e o gráfico funcionam; só a **busca de símbolos** e CFDs (petróleo) ficam indisponíveis — adicionar pelo código (`PETR4`, `AAPL`, `BTC`) funciona direto.
+
+## A carteira simulada
+
+- Saldo inicial fictício **R$ 100.000** (botão “Resetar simulação” volta a ele e apaga posições/histórico deste navegador).
+- **Comprar pelo valor em R$** (mínimo R$ 100): quantidade = valor ÷ preço atual; campo com máscara pt-BR (os dois últimos dígitos são centavos) e atalhos R$ 1.000/5.000/10.000 preenchem o valor. **Vender por quantidade ou %** da posição (25/50/Tudo); na seção **Posições**, botão **Vender** vende tudo daquele ativo de uma vez (mesma exigência de cotação fresca/sessão aberta).
+- Preço médio (PM) em BRL recalcula a cada compra; não muda na venda. Resultado realizado = `(preço da venda − PM) × quantidade`; resultado aberto = `(preço atual − PM) × quantidade`.
+- Patrimônio = caixa + Σ(posição × preço atual). Ativo em dólar converte pelo câmbio AwesomeAPI (bid/ask realtime); sem câmbio publicado ou com mais de 10 min, o ativo em USD não opera — nada é inventado.
+- Execução pelo **último preço válido, com horário na tela**. Cotação com mais de 10 min (ou ausente) bloqueia manual e robô. Fora de pregão, o preço é a última referência da fonte (B3 tem delay de ~15 min na origem).
+- Frações de ativo liberadas; **taxa de corretora zero**; **robô e backtest simulam spread+slippage** por lado (`spreadPct`/`slippagePct`, padrão 0,1%+0,1%; manual sem custo); sem IR, dividendos ou splits.
+- Posição sem preço atualizado aparece sem resultado (nunca R$ 0 falso) e o patrimônio é marcado parcial.
+
+## Pregão e cotações ao vivo
+
+Cripto (BTC, ETH, SOL, DOGE, BNB, BTC-BRL) opera 24h e pode ser negociada a qualquer hora. B3 (PETR4, VALE3 etc.) só abre seg–sex das 10:00 às 17:00 no horário de Brasília; ações dos EUA (AAPL, MSFT etc.) só seg–sex das 09:30 às 16:00 no horário de Nova York, com ajuste automático de DST. GOLD/CFD seguem seg–sex.
+
+Fora da janela a cotação continua aparecendo para marcar a carteira, mas compra, venda e robô ficam bloqueados: o monitor mostra o estado de cada ativo (“24h”, “Aberto”, “Antes da abertura”, “Após o fechamento”, “Fim de semana”) e os botões do painel Operar ficam desabilitados. O motivo aparece na mensagem ao tentar operar e no sinal do robô, que ignora ativos fechados na rodada. Feriados não têm calendário local: nesses dias a cotação fica antiga e a validade de 10 min bloqueia a operação.
+
+Cada linha do monitor traz um minigráfico dos últimos preços recebidos (até 24 pontos, sem request extra), com linha tracejada no fechamento anterior quando a fonte informa. A tabela do monitor tem rolagem própria e cabeçalho fixo: navegar a lista não empurra os painéis ao lado para fora da tela. Variações percentuais mostram duas casas (`+6,87%`), mesma precisão do `trading-stock`. Mudanças de preço piscam por ~0,9 s nas colunas Preço e Variação (verde para alta, vermelho para baixa), com o mesmo realce do `trading-stock`. O WebSocket redesenha a lista em até 250 ms para o flash não ser perdido. Com “reduzir movimento” ligado no sistema, o flash vira um tint fixo de 0,9 s. O WebSocket de cripto empurra ticks de ~1 s; os demais ativos são consultados a cada 20 s.
+
+## O robô simulado
+
+Desligado por padrão. Ligado, ele roda a cada intervalo configurado (padrão 15s) sobre a watchlist inteira. Em **Ajustes → Estratégia** escolha **Tendência (diário)** (histórico de 3M) ou **Intraday (15m)** (histórico de 1D, velas de 15m, com preset de stop 1,5%, alvo 3% e vol. máx. 1% — todos editáveis depois). Acelerar a rodada não muda o sinal: MM9/MM21 e retorno 20b vêm de velas diárias, então movimentos curtos de preço seguem sem gerar entrada. Só opera no simulador, com cotação fresca, e registra cada operação no painel e no histórico (origem “Robô”). Use o botão **Ativar autopiloto (simulado)** no painel do robô — é o único controle de ligar/desligar. Ele liga as regras, roda uma rodada imediata e compra/vende sozinho com as cotações do momento. Ou abra `http://localhost:5173/?auto=1` para ligar na carga. A configuração fica salva, então continua ligado nas próximas visitas. Sem o botão/parâmetro, segue desligado. A cada rodada, o status traz um resumo como “22 analisados · 15 pregão fechado · 5 sem sinal de entrada”; os motivos completos ficam em **Ajustes → Melhores sinais agora**.
+
+**Entrada** (sem posição no ativo), tudo junto:
+
+- tendência de alta: MM9 > MM21 e último fechamento acima da MM21;
+- momentum: retorno das últimas 20 barras > 0;
+- RSI-14 ≤ 75 (não persegue topo);
+- volatilidade (desvio dos retornos das últimas 20 barras) ≤ 6%/barra;
+- menos de 6 posições abertas no total (`maxPositions`, só p/ posição **nova**) e fora do cooldown;
+- **dimensionamento por risco** (`riskPct`, padrão 1%): ordem = risco% do patrimônio ÷ distância-até-o-stop; caps `maxOrderPct` 25% por ordem, `maxClassPct` 30% por classe, `robotBudgetPct` 100% total, caixa; piso R$ 100. Com `riskPct=0`, volta ao sizing automático (5% do caixa ajustado por momentum/volatilidade).
+- compras **ranqueadas por score** (melhor oportunidade primeiro) até os limites da rodada; vendas saem antes das compras.
+
+**Top-up (aumentar posição)**: com `robotTopUp` (padrão on), sem nenhuma saída, o robô também **soma capital** numa posição já aberta — mesmas condições de entrada e **mesmos caps** (`maxOrderPct`, `maxClassPct`, `robotBudgetPct`, caixa); `maxPositions` não bloqueia somar; não soma após venda parcial (`taken`); recalcula PM. `robotBudgetPct` (**Alocação robô %**, padrão 100) = teto do **total investido** pelo robô em % do patrimônio (não só caixa), ajustável **mesmo com o robô rodando**. Manual: **Posições → Aumentar** (+R$ 100) ou **Operar → Comprar**. Aumentar posição não garante lucro.
+
+**Saída** (com posição), nesta precedência:
+
+1. **Stop loss** −8% sobre o preço médio → vende tudo (`stopPct`; opcional **calibração por ATR-14** `atrStopMult`, stop = mult × ATR%);
+2. **Trailing stop** `trailPct` 5%: % abaixo do pico desde a entrada, só protege ganho acima do preço médio → vende tudo;
+3. **Alvo de lucro** +15% → **venda parcial** `takeSellPct` 50% (0/100 = tudo); o resto segue trailing/tendência/tempo;
+4. **Tendência rompeu**: MM9 abaixo da MM21 com o preço abaixo dela → vende tudo;
+5. **Time stop** `timeStopMin` (0 = off): posição aberta há mais que N min → vende tudo.
+
+Depois de vender, o robô espera 60 min (configurável) para recomprar o mesmo ativo. Os parâmetros editáveis no painel são stop, alvo, máx. de posições, **Alocação robô %**, cooldown, intervalo e volatilidade máxima; os demais (`trailPct`, `takeSellPct`, `atrStopMult`, `timeStopMin`, `riskPct`, `maxOrderPct`, `maxClassPct`, `spreadPct`, `slippagePct`) têm padrão sensato e ficam salvos. O valor da ordem não é cravado: é calculado a cada rodada. Os parâmetros ficam em **Ajustes** (recolhido por padrão). Em **Mercado do robô**, escolha Todos (padrão), Cripto 24h, B3, EUA, Ouro/CFD ou Outros: só entram na rodada os ativos da classe escolhida, com o motivo “fora do filtro” no sinal. O filtro é salvo junto com a configuração.
+
+O **score** da coluna “Sinal do robô” ranqueia a oportunidade: espalhamento MM9×MM21 (limitado a ±10 p.p., peso 2) + retorno 20 barras (limitado a ±25%, peso 0,8) + bônus/penalidade por zona de RSI. Não é recomendação — e na rodada **as compras são executadas do maior score ao menor** até os limites.
+
+Estratégia de tendência/momentum simples: ela apanha em mercado lateral e em reversões bruscas. O objetivo do simulador é medir exatamente isso antes de qualquer integração real.
+
+### Custos simulados (spread + slippage)
+
+Compra e venda do robô aplicam custo realista **por lado** (`spreadPct` metade do spread + `slippagePct`, padrão 0,1% + 0,1%): compra paga preço efetivo maior (qty menor), venda recebe menor (realizado e P&L refletem), e a marcação de `valuation` vira valor de **liquidação**. Custo zero = mercado perfeito (compatível). No núcleo: `buyByValue`/`sellQty`/`valuation` aceitam `costs`. Não inclui taxa de corretora, dividendos ou impostos — e nada é promessa de lucro.
+
+### Backtest simulado
+
+`node scripts/backtest.mjs SYMBOL [--range 3M] [--mode trend|intraday] [--spread 0.1] [--slippage 0.1] [--cash 100000] [--file bars.json]`
+
+Reusa `bot.js` + `portfolio.js`, roda a regra barra a barra sobre histórico OHLC (Binance/Frankfurter/Brapi/Yahoo via `providers`, ou `--file` com `[{t,o,h,l,c,v}]`/`[t,o,h,l,c,v]`), aplica os custos simulados, fecha posição no fim e imprime operações, realizado, patrimônio, retorno, **max drawdown**, **buy-and-hold** na mesma série e diferença. Núcleo puro `runBacktest(bars, opts)` (`scripts/backtest.mjs`), testado. Preço na moeda da série (sem conversão de FX no backtest). Histórico passado não garante futuro.
+
+## Futuro: corretora/Binance de verdade
+
+Fora de escopo agora, por desenho: `bot.js:evaluate()` devolve a **decisão pura** (`buy`/`sell`/`hold` + motivo + quantidades) e o executor atual aplica no simulador (`portfolio.js`). Uma integração futura (Binance, corretora de stocks) seria um **segundo executor** recebendo a mesma decisão — com credenciais fora do bundle, confirmação humana e limites próprios. A decisão de hoje não muda.
+
+## Fontes e frequência
+
+| Dados | Fonte | Frequência | Delay |
+|---|---|---|---|
+| Cotações (EUA, B3, BDR, cripto, ouro, câmbio) | scanner de cotações (1 POST por região) + AwesomeAPI (câmbio bid/ask) + Binance bookTicker | poll 20s | nenhum (B3 ~15 min na fonte) |
+| Tick cripto | Binance WebSocket miniTicker | ~1s (push) | nenhum |
+| Histórico cripto/ouro | Binance klines (ouro via PAXG) | — | nenhum |
+| Histórico câmbio | Frankfurter (BCE) | — | D-1 |
+| Histórico B3 | Brapi (parcial sem token; EUA/BDR/IBOV só com token gratuito) | — | ~15 min |
+| Busca de símbolo e CFD (Brent/WTI/gás) | Worker (`/api/tssearch`, `/api/tsq` via Yahoo) | — | — |
+
+Token Brapi gratuito (opcional, [brapi.dev](https://brapi.dev)): cole no campo “Token Brapi” no topo — fica só neste navegador. Sem ele, cotação vem igual; o gráfico de EUA/BDR/IBOV (e de várias B3 puras desde 10/2026) mostra o aviso em vez de falhar. Em dev, `BRAPI_API_TOKEN` no `.dev.vars` também vale (plugin do Vite); em produção o Worker não serve token para visitante.
+
+## Estrutura
+
+```text
+public/index.html          # shell (ids da UI) — sem lógica
+public/styles.css          # layout, cards, tabelas
+public/src/main.js         # UI, polling, execução manual e loop do robô
+public/src/portfolio.js    # PURO: saldo/posições/preço médio/P&L em BRL
+public/src/bot.js          # PURO: indicadores + evaluate() (decisão do robô)
+public/src/providers.js    # quotes/hist (herdado do trading-stock)
+public/src/symbols.js      # norm/fmt/dec (puro)
+public/src/registry.js     # universo inicial (código -> ticker TV)
+public/src/config.js       # endpoints, RANGES, CLS_VERSION
+public/src/store.js        # localStorage cs-* (estado/watchlist/cls/cfg/log/token)
+public/src/chart.js        # Lightweight Charts v5 (vendor em public/vendor)
+public/src/live.js         # WebSocket miniTicker (cripto ~1s)
+public/src/yahoo.js        # tabela CFD -> Yahoo (Worker)
+public/sw.js               # PWA: shell offline; cotações nunca em cache
+worker.js + srv/           # estático + /api/health|tssearch|tsq (CSP fechado)
+scripts/build.mjs          # Vite + hash cs-v… no shell do SW
+scripts/smoke.mjs          # GET root/sw.js e confere o hash
+tests/                     # node:test: portfolio, bot, providers
+```
+
+## Deploy
+
+```bash
+./deploy.sh   # valida, gera hashes, publica Worker+assets e roda o smoke
+```
+
+O CI valida em Pull Requests e publica em pushes para `main` (secret `CLOUDFLARE_API_TOKEN`). Não há D1 nem login: primeiro deploy precisa só do Worker (`wrangler deploy` cria). Só `dist/` é publicado; `.dev.vars` nunca sobe.
+
+## Limitações honestas
+
+- Preço executado é o último válido da fonte gratuita — em B3, ~15 min de atraso; fora de pregão, é referência. Simulação não reproduz spread, fila de ordem nem slippage.
+- Histórico gratuito limita ranges longos (Brapi free: teto ~3M em vários casos, avisado no gráfico).
+- Sem token Brapi, gráfico de EUA/BDR/IBOV não carrega (cotação sim).
+- Robô usa barras do histórico (1D no 3M p/ B3/Binance 1d) — decisão por rodada, não tick a tick.
+- Dados e símbolos ficam no navegador: trocar de aparelho/navegador zera a simulação (sem sync no v1, de propósito).
