@@ -141,7 +141,7 @@ export function openShort(state, sym, valueBRL, pb, meta = {}, costs = {}) {
 }
 
 // Cobre short (recompra) por quantidade. Realizado = (preço médio da venda − recompra) × qty.
-// Exige caixa para a recompra (sem margem no simulador).
+// Sem margem: se o caixa não cobre a recompra, o caixa fica negativo (dívida) em vez de travar o stop.
 export function coverShortQty(state, sym, qty, pb, meta = {}, costs = {}) {
   const pos = state.positions[sym];
   if (!(qty > 0) || !Number.isFinite(qty)) return { ok: false, error: "quantidade_invalida" };
@@ -151,7 +151,6 @@ export function coverShortQty(state, sym, qty, pb, meta = {}, costs = {}) {
   const q = Math.min(qty, shortQty);
   const execP = buyPriceBRL(pb, costs); // recompra: paga preço efetivo de compra
   const cost = q * execP;
-  if (cost > state.cash + 1e-9) return { ok: false, error: "saldo_insuficiente" };
   const realizedBRL = (pos.avgBRL - execP) * q;
   const remaining = round8(shortQty - q);
   if (remaining <= 1e-9) delete state.positions[sym];
@@ -203,8 +202,6 @@ export function valuation(state, prices = {}, costs = {}) {
     realized,
     unrealized,
     totalPnl,
-    returnPct: state.initialCash > 0 ? (totalPnl / state.initialCash) * 100 : null,
-    cashPct: equity > 0 ? (state.cash / equity) * 100 : null,
     priced: rows.every((r) => r.priceBRL != null),
     initialCash: state.initialCash,
   };

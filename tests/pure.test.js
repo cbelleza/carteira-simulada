@@ -115,3 +115,34 @@ describe("priceDec", () => {
     assert.equal(priceDec("X", null), 2);
   });
 });
+
+describe("estado persistido", () => {
+  const stub = () => {
+    const mem = new Map();
+    globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+    return mem;
+  };
+  it("aceita caixa negativo (margem de short) e descarta estado inconsistente", async () => {
+    const mem = stub();
+    const { loadState } = await import("../public/src/store.js");
+    mem.set("cs-state", JSON.stringify({ cash: -500, initialCash: 1000, positions: {}, trades: [] }));
+    assert.equal(loadState().cash, -500);
+    mem.set("cs-state", JSON.stringify({ cash: 1500, initialCash: 1000, positions: { X: { qty: 10, avgBRL: 0 } }, trades: [] }));
+    const s = loadState(); // posição inválida com caixa válido inflaria o patrimônio: volta ao zero
+    assert.equal(s.cash, 100000);
+    assert.deepEqual(s.positions, {});
+    delete globalThis.localStorage;
+  });
+  it("saveState compacta trades antigos sem perder o realizado", async () => {
+    const mem = stub();
+    const { saveState } = await import("../public/src/store.js");
+    const trades = Array.from({ length: 502 }, (_, i) => ({ t: i, sym: "X", side: "sell", qty: 1, priceBRL: 10, valueBRL: 10, realizedBRL: 1, origin: "bot", reason: "alvo", cur: "BRL" }));
+    saveState({ cash: 0, initialCash: 0, positions: {}, trades });
+    const saved = JSON.parse(mem.get("cs-state"));
+    assert.equal(saved.trades.length, 502);
+    assert.equal(saved.trades.reduce((a, t) => a + (t.realizedBRL || 0), 0), 502);
+    assert.equal(saved.trades[0].origin, undefined); // antigo compactado
+    assert.equal(saved.trades.at(-1).origin, "bot"); // recente intacto
+    delete globalThis.localStorage;
+  });
+});

@@ -1,4 +1,4 @@
-// Carteira oportunista: descobre ativos líquidos no scanner público do TradingView
+// Carteira oportunista: descobre ativos no scanner público do TradingView
 // (mesma fonte/CSP das cotações). Puro: pickUniverse(rows, market) filtra e limita; o fetch fica à parte.
 import { TV, TV_COLS } from "./config.js";
 
@@ -18,11 +18,14 @@ export function composeWatchlist(discovered = [], positions = {}) {
   return [...new Set([...held, ...(discovered || [])])];
 }
 
-// Fora do universo: stablecoins (não são aposta), tokens alavancados e perpétuos.
-const STABLES = new Set(["USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDP", "USDD", "PYUSD"]);
+// Uma moeda conhecida por base: aceita par USDT/USD, tira stablecoins, alavancados,
+// perpétuos e duplicados (WBTC/WETH são a mesma aposta de BTC/ETH).
+const QUOTE = /(USDT|USD)$/;
+const baseOf = (s) => s.replace(QUOTE, "").replace(/^W(BTC|ETH)$/, "$1");
+const STABLES = new Set(["USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDP", "USDD", "PYUSD", "USD1"]);
 const LEVERAGED = /(UP|DOWN|BULL|BEAR|3L|3S|5L|5S|PERP)USDT$/;
 
-const cryptoOk = (s) => /^[A-Z0-9]+USDT$/.test(s) && !STABLES.has(s.slice(0, -4)) && !LEVERAGED.test(s);
+const cryptoOk = (s) => /^[A-Z0-9]+(USDT|USD)$/.test(s) && !STABLES.has(baseOf(s)) && !LEVERAGED.test(s);
 const brazilOk = (s) => /^[A-Z]{3,4}[3-6]$/.test(s);
 // EUA: ticker curto, preço acima de US$ 5 e sem ETF/fundo (o volume deles domina o ranking).
 const americaOk = (s, row) =>
@@ -32,20 +35,20 @@ const americaOk = (s, row) =>
 // `market` escolhe a carteira (WATCH_PRESETS); padrão = mista.
 export function pickUniverse({ crypto = [], brazil = [], america = [] } = {}, market = "all") {
   const counts = (WATCH_PRESETS[universeFor(market)] || WATCH_PRESETS.all).counts;
-  const pick = (rows, ok, n) => {
+  const pick = (rows, ok, n, key = (s) => s) => {
     const seen = new Set();
     const out = [];
     for (const r of rows) {
       const s = String(r?.d?.[0] || "");
-      if (!ok(s, r) || seen.has(s)) continue;
-      seen.add(s);
+      if (!ok(s, r) || seen.has(key(s))) continue;
+      seen.add(key(s));
       out.push(s);
       if (out.length >= n) break;
     }
     return out;
   };
   return [...new Set([
-    ...(counts.crypto ? pick(crypto, cryptoOk, counts.crypto) : []),
+    ...(counts.crypto ? pick(crypto, cryptoOk, counts.crypto, baseOf) : []),
     ...(counts.brazil ? pick(brazil, brazilOk, counts.brazil) : []),
     ...(counts.america ? pick(america, americaOk, counts.america) : []),
   ])];
@@ -60,7 +63,16 @@ const scanBody = (extra) => ({
   ...extra,
 });
 const SCANS = {
-  crypto: { url: `${TV}/crypto/scan`, body: scanBody({ filter: [{ left: "exchange", operation: "equal", right: "BINANCE" }], markets: ["crypto"] }) },
+  crypto: {
+    url: `${TV}/crypto/scan`,
+    // ordena por valor de mercado (não volume): volume puxa meme/poeira; market cap puxa moeda conhecida
+    body: scanBody({
+      filter: [{ left: "exchange", operation: "equal", right: "BINANCE" }],
+      markets: ["crypto"],
+      columns: [...TV_COLS, "volume", "market_cap_calc"],
+      sort: { sortBy: "market_cap_calc", sortOrder: "desc" },
+    }),
+  },
   brazil: { url: `${TV}/brazil/scan`, body: scanBody({ markets: ["brazil"] }) },
   america: { url: `${TV}/america/scan`, body: scanBody({ filter: [{ left: "exchange", operation: "in_range", right: ["NASDAQ", "NYSE"] }], markets: ["america"] }) },
 };

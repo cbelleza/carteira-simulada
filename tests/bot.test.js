@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { evaluate, sma, rsi, retPct, volatilityPct, atrPct, reasonBucket, autoOrderBRL, riskOrderBRL, modePreset, BOT_MODES, DEFAULT_BOT_CFG, regimeOf } from "../public/src/bot.js";
+import { evaluate, sma, rsi, retPct, volatilityPct, atrPct, reasonBucket, autoOrderBRL, riskOrderBRL, modePreset, BOT_MODES, DEFAULT_BOT_CFG, regimeOf, orderBuys, orderSells } from "../public/src/bot.js";
 import { MIN_ORDER_BRL } from "../public/src/portfolio.js";
 
 // Série de tendência de alta com respiros: +0,6 em 6 de 7 barras, −2,4 na 7ª.
@@ -370,5 +370,18 @@ describe("short", () => {
     const ev = evaluate({ ...base, closes: downtrend(), priceBRLNow: 95, position: { qty: 10, avgBRL: 100, short: true }, cashBRL: 50000, equityBRL: 50000, classExposureBRL: 1000 });
     assert.equal(ev.action, "short", ev.reason);
     assert.equal(ev.addTo, true);
+  });
+});
+
+describe("ordem de execução da rodada", () => {
+  it("saídas: venda de long antes de cobertura de short", () => {
+    const sell = { ev: { action: "sell", score: 1 } }, cover = { ev: { action: "cover", score: 5 } };
+    assert.deepEqual(orderSells([cover, sell]).map((x) => x.ev.action), ["sell", "cover"]);
+  });
+  it("entradas: novas antes de top-ups; dentro do grupo, maior |score| primeiro", () => {
+    const mk = (addTo, score) => ({ ev: { addTo, score } });
+    const list = [mk(true, 30), mk(false, 5), mk(true, 9), mk(false, -20)];
+    assert.deepEqual(orderBuys(list).map((x) => [x.ev.addTo, x.ev.score]), [[false, -20], [false, 5], [true, 30], [true, 9]]);
+    assert.equal(list[0].ev.score, 30); // não muta a lista original
   });
 });

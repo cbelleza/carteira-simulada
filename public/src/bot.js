@@ -34,7 +34,7 @@ export const DEFAULT_BOT_CFG = {
   // saídas (todas simuladas; precedência stop → trailing → alvo → tendência → tempo):
   trailPct: 5, // trailing stop: % abaixo do topo desde o topo (só protege ganho; 0 = só stop fixo)
   takeSellPct: 50, // % da posição vendida no alvo (parcial; 0 ou 100 = tudo; resto segue trailing/tendência)
-  atrStopMult: 0, // stop calibrado por ATR-14: stop = mult × ATR% (0 = stopPct fixo; exige highs/lows)
+  atrStopMult: 3, // stop calibrado por ATR-14: stop = mult × ATR% (0 = stopPct fixo; exige highs/lows). Medido em 10 criptos: melhor que o stop fixo.
   timeStopMin: 0, // vende posição aberta há mais que N min (0 = desligado)
   // risco por operação (dimensionamento; ver riskOrderBRL) + caps de exposição:
   riskPct: 1, // % do patrimônio arriscado por trade (0 = volta ao sizing automático 5% caixa); order = risco ÷ distância-stop
@@ -173,6 +173,12 @@ export function reasonBucket(reason = "") {
   if (/sem tendência|momentum|RSI|volatilidade/.test(r)) return "Sem sinal de entrada";
   return "Outros";
 }
+
+// Ordem de execução da rodada (pura): saídas de long antes de coberturas; entradas novas
+// antes de top-ups, cada grupo por força do score.
+export const orderSells = (list) => [...list].sort((a, b) => (a.ev.action === "sell" ? 0 : 1) - (b.ev.action === "sell" ? 0 : 1));
+export const orderBuys = (list) => [...list].sort((a, b) =>
+  (a.ev.addTo ? 1 : 0) - (b.ev.addTo ? 1 : 0) || Math.abs(b.ev.score ?? 0) - Math.abs(a.ev.score ?? 0));
 
 // Score 0-ish p/ rankear oportunidade (não é recomendação): spread MM9/MM21
 // + momentum 20 barras + zona boa de RSI. Negativo = tendência de baixa.

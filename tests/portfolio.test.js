@@ -26,15 +26,6 @@ describe("priceBRL", () => {
   });
 });
 
-describe("cashPct", () => {
-  it("caixa sobre o patrimônio; patrimônio zerado = null", () => {
-    const s = newState();
-    assert.equal(valuation(s).cashPct, 100);
-    s.cash = 0;
-    assert.equal(valuation(s).cashPct, null);
-  });
-});
-
 describe("compra por valor", () => {
   it("qty = valor/preço, caixa descontado, PM = preço na 1ª compra", () => {
     const s = newState(10000);
@@ -121,7 +112,6 @@ describe("valuation", () => {
     assert.equal(v.realized, 20);
     assert.equal(v.unrealized, 160); // (48−40) × 20
     assert.equal(v.totalPnl, 180);
-    assert.ok(Math.abs(v.returnPct - 1.8) < 1e-9);
     assert.equal(v.priced, true);
   });
 
@@ -281,5 +271,18 @@ describe("short (venda a descoberto)", () => {
     assert.ok(s.positions.X.avgBRL < 100); // vendeu com custo: recebeu menos por unidade
     const r = coverShortQty(s, "X", -s.positions.X.qty, 100, {}, costs);
     assert.ok(r.trade.realizedBRL < 0); // recompra mais caro + custo dos dois lados
+  });
+});
+
+describe("short sem caixa p/ cobrir", () => {
+  it("cobertura usa margem (caixa negativo) em vez de travar o stop", () => {
+    const s = newState(1000);
+    openShort(s, "X", 1000, 100);
+    s.cash = 0; // caixa gasto em outra posição
+    const r = coverShortQty(s, "X", -s.positions.X.qty, 110); // preço subiu: recompra custa mais
+    assert.ok(r.ok, r.error);
+    assert.equal(s.positions.X, undefined);
+    assert.ok(s.cash < 0);
+    assert.ok(r.trade.realizedBRL < 0);
   });
 });

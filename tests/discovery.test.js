@@ -10,13 +10,13 @@ const row = (name, d1 = "", close = 10, vol = 1) => ({ s: "X:" + name, d: [name,
 describe("pickUniverse (carteira oportunista)", () => {
   it("cripto: só USDT, tira stablecoins e tokens alavancados", () => {
     const crypto = [
-      row("BTCUSDT"), row("ETHUSDT"), row("SOLUSDT"),
+      row("BTCUSDT"), row("BTCUSD"), row("WBTCUSD"), row("ETHUSDT"), row("SOLUSDT"),
       row("USDTUSDT"), row("USDCUSDT"), row("FDUSDUSDT"),
       row("BTCUPUSDT"), row("ETHBULLUSDT"), row("SOL3LUSDT"),
       row("PEPEBRL"), row("XYZPERPUSDT", "perpetual"), row("BTCUSDT.P"),
     ];
     const list = pickUniverse({ crypto });
-    assert.deepEqual(list, ["BTCUSDT", "ETHUSDT", "SOLUSDT"]);
+    assert.deepEqual(list, ["BTCUSDT", "ETHUSDT", "SOLUSDT"]); // WBTC/BTCUSD = mesma base de BTC, descartados
     assert.equal(pickUniverse({ crypto: Array.from({ length: 20 }, (_, i) => row("A" + i + "USDT")) }, "all").length, CRYPTO_N);
   });
   it("Ação/unit da B3: 3-4 letras + dígito 3..6, fora FII/ETF/BDR", () => {

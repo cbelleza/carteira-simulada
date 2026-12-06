@@ -51,7 +51,7 @@ Desligado por padrão. Ligado, ele roda a cada intervalo configurado (padrão 15
 
 **Saída** (com posição), nesta precedência:
 
-1. **Stop loss** −8% sobre o preço médio → vende tudo (`stopPct`; opcional **calibração por ATR-14** `atrStopMult`, stop = mult × ATR%);
+1. **Stop loss** −8% sobre o preço médio (ou stop por ATR-14, padrão `atrStopMult` 3) → vende tudo;
 2. **Trailing stop** `trailPct` 5%: % abaixo do pico desde a entrada, só protege ganho acima do preço médio; piso no preço médio (depois de ativar, não devolve abaixo da entrada) → vende tudo;
 3. **Alvo de lucro** +15% → **venda parcial** `takeSellPct` 50% (0/100 = tudo); o resto segue trailing/tendência/tempo;
 4. **Reversão** (short): MM9 acima da MM21 com o preço acima dela → **cobre** tudo;
@@ -59,9 +59,9 @@ Desligado por padrão. Ligado, ele roda a cada intervalo configurado (padrão 15
 6. **Tendência rompeu** (posição comprada): MM9 abaixo da MM21 com o preço abaixo dela → vende tudo;
 7. **Time stop** `timeStopMin` (0 = off): posição aberta há mais que N min → vende/cobre tudo.
 
-**Posições vendidas (short)**: o robô abre short no regime de baixa e a seção Posições mostra a linha como “vendido (short)”, com valor negativo (passivo) e botão **Cobrir**. O caixa recebe a venda na abertura e paga a recompra na cobertura; o realizado aparece no Histórico. Sem margem ou liquidação forçada no simulador.
+**Posições vendidas (short)**: o robô abre short no regime de baixa e a seção Posições mostra a linha como “vendido (short)”, com valor negativo (passivo) e botão **Cobrir**. O caixa recebe a venda na abertura e paga a recompra na cobertura; se faltar caixa, ele fica negativo (margem) em vez de travar o stop. O realizado aparece no Histórico. Sem liquidação forçada no simulador.
 
-Depois de vender, o robô espera 60 min (configurável) para recomprar o mesmo ativo. Os parâmetros editáveis no painel são stop, alvo, **Alocação robô %**, cooldown, intervalo e volatilidade máxima; os demais (`trailPct`, `takeSellPct`, `atrStopMult`, `timeStopMin`, `riskPct`, `maxOrderPct`, `maxClassPct`, `spreadPct`, `slippagePct`, `feePct`, `topUpMinPct`) têm padrão sensato e ficam salvos. O valor da ordem não é cravado: é calculado a cada rodada. Os parâmetros ficam em **Ajustes** (recolhido por padrão). Em **Carteira recomendada**, escolha Mista (padrão), Cripto 24h, B3 ou EUA. O monitor começa vazio; ao ligar o autopiloto ele monta a carteira com os ativos mais líquidos da escolha (scanner TradingView), mostra a quantidade no cabeçalho e a recompõe a cada 5 min conforme o mercado muda. Posições abertas nunca saem do monitor; ao desligar, só elas ficam. A escolha é salva junto com a configuração.
+Depois de vender, o robô espera 60 min (configurável) para recomprar o mesmo ativo. Os parâmetros editáveis no painel são stop, alvo, **Alocação robô %**, cooldown, intervalo e volatilidade máxima; os demais (`trailPct`, `takeSellPct`, `atrStopMult`, `timeStopMin`, `riskPct`, `maxOrderPct`, `maxClassPct`, `spreadPct`, `slippagePct`, `feePct`, `topUpMinPct`) têm padrão sensato e ficam salvos. O valor da ordem não é cravado: é calculado a cada rodada. Os parâmetros ficam em **Ajustes** (recolhido por padrão). Em **Carteira recomendada**, escolha Mista (padrão), Cripto 24h, B3 ou EUA. O monitor começa vazio; ao ligar o autopiloto ele monta a carteira com os ativos mais negociados da escolha (cripto ordenada por valor de mercado, scanner TradingView), mostra a quantidade no cabeçalho e a recompõe a cada 5 min conforme o mercado muda. Posições abertas nunca saem do monitor; ao desligar, só elas ficam. A escolha é salva junto com a configuração.
 
 O **score** da coluna “Sinal do robô” ranqueia a oportunidade: espalhamento MM9×MM21 (limitado a ±10 p.p., peso 2) + retorno 20 barras (limitado a ±25%, peso 0,8) + bônus/penalidade por zona de RSI. Não é recomendação — e na rodada **as compras são executadas do maior score ao menor** até os limites.
 

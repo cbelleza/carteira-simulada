@@ -7,8 +7,6 @@ import { canon } from "./symbols.js";
 import { normalizeMarkets } from "./market.js";
 import { CLS_VERSION } from "./config.js";
 
-export const DEFAULT_WATCH = []; // vazio quando o robô está desligado e a simulação parada
-
 const load = (k, fallback) => {
   try {
     const raw = localStorage.getItem(k);
@@ -20,18 +18,25 @@ const load = (k, fallback) => {
 export const save = (k, v) => {
   try {
     localStorage.setItem(k, JSON.stringify(v));
-  } catch {}
+    return true;
+  } catch (e) {
+    console.warn(`falha ao salvar ${k}`, e);
+    try { globalThis.dispatchEvent?.(new CustomEvent("cs-save-error", { detail: k })); } catch {}
+    return false;
+  }
 };
 
 export function loadState() {
   const s = load("cs-state", null);
-  if (!s || typeof s !== "object" || !Number.isFinite(s.cash) || s.cash < 0 || !Array.isArray(s.trades) || typeof s.positions !== "object" || !s.positions)
+  if (!s || typeof s !== "object" || !Number.isFinite(s.cash) || !Array.isArray(s.trades) || typeof s.positions !== "object" || !s.positions)
     return newState();
   const clean = newState(Number.isFinite(s.initialCash) && s.initialCash > 0 ? s.initialCash : 100000);
   clean.cash = s.cash;
   for (const [sym, p] of Object.entries(s.positions)) {
-    if (p && Number.isFinite(p.qty) && p.qty !== 0 && Number.isFinite(p.avgBRL) && p.avgBRL > 0)
-      clean.positions[canon(sym)] = {
+    if (p && p.qty === 0) continue; // sobra de posição zerada: ignora
+    // Posição inválida com caixa válido inflaria o patrimônio: estado inconsistente volta ao zero.
+    if (!(p && Number.isFinite(p.qty) && p.qty !== 0 && Number.isFinite(p.avgBRL) && p.avgBRL > 0)) return newState();
+    clean.positions[canon(sym)] = {
         qty: p.qty, avgBRL: p.avgBRL, cur: p.cur || null,
         openedAt: Number.isFinite(p.openedAt) ? p.openedAt : undefined, // time stop
         peakBRL: Number.isFinite(p.peakBRL) ? p.peakBRL : undefined, // trailing (long)
@@ -48,7 +53,16 @@ export function loadState() {
   );
   return clean;
 }
-export const saveState = (s) => save("cs-state", s);
+const KEEP_FULL_TRADES = 500;
+export const saveState = (s) =>
+  save("cs-state", {
+    ...s,
+    // Trades antigos guardam só contabilidade (realizado soma todos; o Histórico mostra 30).
+    // Sem isso o localStorage enche e os saves passam a falhar em silêncio.
+    trades: s.trades.map((t, i) => i < s.trades.length - KEEP_FULL_TRADES
+      ? { t: t.t, sym: t.sym, side: t.side, qty: t.qty, priceBRL: t.priceBRL, valueBRL: t.valueBRL, realizedBRL: t.realizedBRL }
+      : t),
+  });
 
 // Capital inicial editável: persistido à parte para sobreviver ao reset simbólico.
 export const loadCapital = () => {
@@ -59,7 +73,7 @@ export const saveCapital = (v) => save("cs-capital", v);
 
 export function loadWatch() {
   const w = load("cs-watch", null);
-  return Array.isArray(w) && w.every((x) => typeof x === "string") ? w.map(canon) : [...DEFAULT_WATCH];
+  return Array.isArray(w) && w.every((x) => typeof x === "string") ? w.map(canon) : [];
 }
 export const saveWatch = (w, auto = false) => { save("cs-watch", w); save("cs-watch-auto", auto); };
 export const loadWatchAuto = () => load("cs-watch-auto", false) === true;
@@ -76,6 +90,7 @@ export function loadBotCfg() {
   const mode = BOT_MODES.includes(c?.mode) ? c.mode : DEFAULT_BOT_CFG.mode;
   const cfg = { ...DEFAULT_BOT_CFG, ...(c && typeof c === "object" ? c : {}), mode, markets: normalizeMarkets(c?.markets) };
   if (cfg.maxPositions === 6) cfg.maxPositions = 0; // migra o default antigo p/ automático
+  if (cfg.atrStopMult === 0) cfg.atrStopMult = DEFAULT_BOT_CFG.atrStopMult; // default antigo (stop fixo) -> ATR
   return cfg;
 }
 export const saveBotCfg = (c) => save("cs-botcfg", c);

@@ -6,7 +6,7 @@ import { norm, fmt, F, dec, priceDec, FXS, sparklineSVG, fmtPct, formatBRLInput 
 import { createChart } from "./chart.js";
 import { connectMiniTicker } from "./live.js";
 import { buyByValue, sellQty, valuation, priceBRL, currencyOf, newState, MIN_ORDER_BRL, addValueBRL, openShort, coverShortQty } from "./portfolio.js";
-import { evaluate, reasonBucket, modePreset, BOT_MODES, DEFAULT_BOT_CFG } from "./bot.js";
+import { evaluate, reasonBucket, modePreset, BOT_MODES, DEFAULT_BOT_CFG, orderBuys, orderSells } from "./bot.js";
 import { sessionStatus, marketOf, normalizeMarkets, marketsForChoice, choiceForMarkets, MARKET_LABELS } from "./market.js";
 import { loadState, saveState, loadWatch, loadWatchAuto, saveWatch, loadCls, saveCls, loadBotCfg, saveBotCfg, loadBotLog, saveBotLog, loadTok, saveTok, loadCapital, saveCapital } from "./store.js";
 import { discoverWatchlist, composeWatchlist, WATCH_PRESETS, universeFor } from "./discovery.js";
@@ -309,7 +309,7 @@ function renderTradePanel(prices = pricesBRL()) {
 function renderOpp() {
   const top = Object.entries(st.lastEvals)
     .filter(([, e]) => e.score != null)
-    .sort((a, b) => b[1].score - a[1].score)
+    .sort((a, b) => Math.abs(b[1].score) - Math.abs(a[1].score)) // força do sinal: short (score negativo) também aparece
     .slice(0, 5);
   $("opp-list").innerHTML = top.length
     ? top.map(([s, e]) => `<li><button type="button" data-sym="${esc(s)}"><strong>${esc(s)}</strong> ${e.score > 0 ? "+" : ""}${fmt(e.score, 0)} · ${esc(e.reason)}</button></li>`).join("")
@@ -474,7 +474,7 @@ function readCfg() {
 }
 function paintMarkets() {
   const preset = WATCH_PRESETS[universeFor($("cfg-market").value)] || WATCH_PRESETS.all;
-  $("market-hint").textContent = `${preset.label}: o autopiloto remonta o monitor com os ativos mais líquidos desse mercado ao ligar.`;
+  $("market-hint").textContent = `${preset.label}: o autopiloto remonta o monitor com as maiores oportunidades desse mercado ao ligar.`;
   paintAutopilot();
 }
 function paintAutopilot() {
@@ -491,7 +491,7 @@ function fillCfg() {
   $("cfg-interval").value = botCfg.intervalSec;
   $("cfg-vol").value = botCfg.maxVolPct;
   $("cfg-robot-budget").value = botCfg.robotBudgetPct ?? DEFAULT_BOT_CFG.robotBudgetPct;
-  $("cfg-market").value = choiceForMarkets(botCfg.markets);
+  $("cfg-market").value = ["all", "crypto", "b3", "us"].includes(choiceForMarkets(botCfg.markets)) ? choiceForMarkets(botCfg.markets) : "all";
   $("bot-status").textContent = botCfg.enabled ? "Autopiloto ligado — rodadas automáticas ativas." : "Autopiloto desligado — nenhuma ordem nova.";
   paintMarkets();
   paintAutopilot();
@@ -530,6 +530,19 @@ async function botRun(manual = false) {
     const robotRoom = () => Math.max(0, roundEquity * ((cfg.robotBudgetPct ?? 100) / 100) - totalInvestedNow());
     // passo 1: coleta avaliações sem mutar nada; vendas saem antes; compras ranqueadas por score
     const sells = [], buys = [];
+    // Pré-busca históricos em paralelo (mesmos filtros do loop; 4 por vez p/ não estourar a fonte).
+    // shortcut: 3M diário cobre a média de 200 só até ~200 pregões; upgrade: pedir mais barras.
+    const histQueue = watch.filter((sym) =>
+      sessionStatus(sym, st.cls[sym]).open && (sim.positions[sym] || cfg.markets.includes(marketOfSym(sym))),
+    );
+    const histMap = new Map();
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (histQueue.length) {
+        const sym = histQueue.shift();
+        try { histMap.set(sym, (await hist({ cls: st.cls, tok: st.tok, range: modePreset(cfg.mode).range, sel: sym }, sym)) || []); }
+        catch { histMap.set(sym, null); }
+      }
+    }));
     for (const sym of watch) {
       const sess = sessionStatus(sym, st.cls[sym]);
       if (!sess.open) {
@@ -538,7 +551,9 @@ async function botRun(manual = false) {
         continue;
       }
       const market = marketOfSym(sym);
-      if (!cfg.markets.includes(market)) {
+      const pos = sim.positions[sym] || null;
+      // filtro de carteira só p/ entrada nova: posição aberta precisa continuar avaliada (stop/alvo/cobertura)
+      if (!pos && !cfg.markets.includes(market)) {
         st.lastEvals[sym] = { action: "hold", reason: `fora do filtro (${MARKET_LABELS[market] || market})`, score: null, indicators: {} };
         bump("Fora do filtro");
         continue;
@@ -550,22 +565,15 @@ async function botRun(manual = false) {
         bump(reasonBucket("cotação ausente/antiga"));
         continue;
       }
-      let closes, highs, lows;
-      try {
-        // shortcut: histórico descoberto usa Binance (crypto)/Brapi (B3)/Yahoo-via-Worker (EUA);
-    // 3M em mercado contínuo cobre a média de 200 só até ~200 pregões. Upgrade: pedir mais
-    // barras ou excluir ativos sem histórico aqui.
-    const pts = await hist({ cls: st.cls, tok: st.tok, range: modePreset(cfg.mode).range, sel: sym }, sym);
-        const bars = pts || [];
-        closes = bars.map((p) => p.c);
-        highs = bars.map((p) => (Number(p.h) > 0 ? Number(p.h) : p.c)); // sem h da fonte = c
-        lows = bars.map((p) => (Number(p.l) > 0 ? Number(p.l) : p.c));
-      } catch {
+      const bars = histMap.get(sym);
+      if (bars == null) {
         st.lastEvals[sym] = { action: "hold", reason: "sem histórico gratuito", score: null, indicators: {} };
         bump(reasonBucket("sem histórico gratuito"));
         continue;
       }
-      const pos = sim.positions[sym] || null;
+      const closes = bars.map((p) => p.c);
+      const highs = bars.map((p) => (Number(p.h) > 0 ? Number(p.h) : p.c)); // sem h da fonte = c
+      const lows = bars.map((p) => (Number(p.l) > 0 ? Number(p.l) : p.c));
       if (pos?.qty > 0) pos.peakBRL = Math.max(pos.peakBRL ?? pb, pb); // trailing stop: pico em BRL não baixa
       if (pos?.qty < 0) pos.troughBRL = Math.min(pos.troughBRL ?? pb, pb); // short: fundo em BRL não sobe
       const lastSell = [...sim.trades].reverse().find((t) => t.sym === sym && t.origin === "bot" && ((t.side === "sell" && !t.short) || (t.side === "buy" && t.short))); // última saída do robô (venda long ou cobertura short)
@@ -586,8 +594,7 @@ async function botRun(manual = false) {
       else if (ev.action === "buy" || ev.action === "short") buys.push({ sym, ev, pb, q, market });
     }
     // passo 2a: saídas primeiro (vendas liberam caixa, depois coberturas); parcial preserva o resto + marca taken
-    sells.sort((a, b) => (a.ev.action === "sell" ? 0 : 1) - (b.ev.action === "sell" ? 0 : 1));
-    for (const { sym, ev, pb, q } of sells) {
+    for (const { sym, ev, pb, q } of orderSells(sells)) {
       const cur = sim.positions[sym];
       if (!cur || cur.qty === 0) continue;
       if (ev.action === "cover") {
@@ -615,8 +622,7 @@ async function botRun(manual = false) {
     }
     // passo 2b: entradas ranqueadas por força do score, mas posições NOVAS antes de top-ups
     // (senão o ativo de maior score consome o cap da classe e as outras oportunidades ficam sem espaço)
-    buys.sort((a, b) => (a.ev.addTo ? 1 : 0) - (b.ev.addTo ? 1 : 0) || Math.abs(b.ev.score ?? 0) - Math.abs(a.ev.score ?? 0));
-    for (const { sym, ev, pb, q, market } of buys) {
+    for (const { sym, ev, pb, q, market } of orderBuys(buys)) {
       if (!sim.positions[sym] && cfg.maxPositions > 0 && Object.keys(sim.positions).length >= cfg.maxPositions) { bump("Limite de posições"); break; } // 0 = caps decidem
       if (!sim.positions[sym] && hasOppositeSide(market, ev.action === "short" ? -1 : 1)) { bump("Lado oposto na classe"); continue; }
       const room = Math.min(sim.cash, classRoom(market), robotRoom()); // cap classe + total robô + caixa
@@ -848,6 +854,8 @@ $("btn-reset").addEventListener("click", async () => {
   if (!confirm("Resetar a simulação? Saldo volta ao inicial fictício e posições/histórico são apagados.")) return;
   await resetSimulation(loadCapital());
 });
+// localStorage cheio: avisa em vez de perder o estado no próximo reload.
+window.addEventListener("cs-save-error", () => tradeMsg("Armazenamento do navegador cheio: a simulação pode não ser salva. Resete ou limpe dados do site.", true));
 $("capital").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
 $("capital").addEventListener("blur", async () => {
   const capital = Number($("capital").dataset.reais || $("capital").value.replace(/\D/g, ""));
