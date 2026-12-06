@@ -26,7 +26,7 @@ export const DEFAULT_BOT_CFG = {
   mode: "trend",
   stopPct: 8, // stop loss (% sobre o preço médio)
   takePct: 15, // alvo de lucro (%)
-  maxPositions: 6,
+  maxPositions: 0, // 0 = automático: o limite é o risco/caps/classe/caixa, não um número fixo
   cooldownMin: 60, // pausa antes de recomprar o mesmo ativo após venda do robô
   intervalSec: 15, // rodada mais rápida; o sinal segue em velas diárias
   maxVolPct: 6, // volatilidade máxima p/ entrar (% por barra, desvio das últimas 20)
@@ -42,8 +42,11 @@ export const DEFAULT_BOT_CFG = {
   maxClassPct: 30, // cap: exposição total numa classe ≤ % do patrimônio
   robotBudgetPct: 100, // cap: total investido pelo robô ≤ % do patrimônio (não só caixa); pode ajustar com robô rodando
   robotTopUp: true, // robô também SOMA numa posição aberta (injeção de capital), não só abre nova
+  topUpMinPct: 3, // top-up só quando a posição já está neste lucro (%): soma em vencedor, não no zero a zero
+  bounceEnabled: false, // repique em regime de baixa: opt-in (medição não mostrou vantagem sobre ficar fora)
   spreadPct: 0.1, // custo simulado: spread total % (metade por lado)
   slippagePct: 0.1, // custo simulado: derrapagem % por lado
+  feePct: 0.1, // taxa da corretora por lado (Binance spot 0,1%; 0,075% com BNB)
 };
 
 export const sma = (vals, n) => {
@@ -52,6 +55,15 @@ export const sma = (vals, n) => {
   for (let i = vals.length - n; i < vals.length; i++) acc += vals[i];
   return acc / n;
 };
+
+// Regime do ativo pela média longa: acima = alta, abaixo = baixa.
+// Sem 200 barras (janela 3M diária), usa a média de tudo que existe: aproximação, não ideal.
+export function regimeOf(closes, n = 200) {
+  const cs = (closes || []).filter((v) => Number.isFinite(v) && v > 0);
+  if (!cs.length) return null;
+  const m = sma(cs, Math.min(n, cs.length));
+  return m == null ? null : cs[cs.length - 1] >= m ? "up" : "down";
+}
 
 // RSI de Wilder sobre os fechamentos. <n+1 barras ou série plana = null (nunca 0/100 inventado).
 export function rsi(closes, n = 14) {
@@ -153,6 +165,9 @@ export function reasonBucket(reason = "") {
   if (/histórico/.test(r)) return "Sem histórico";
   if (/limite de posições/.test(r)) return "Limite de posições";
   if (/cooldown/.test(r)) return "Cooldown";
+  if (/regime de baixa/.test(r)) return "Regime de baixa";
+  if (/repique/.test(r)) return "Repique em baixa";
+  if (/short|tendência de baixa|tendência virou/.test(r)) return "Short em baixa";
   if (/caixa/.test(r)) return "Caixa baixo";
   if (/posição mantida/.test(r)) return "Posição mantida";
   if (/sem tendência|momentum|RSI|volatilidade/.test(r)) return "Sem sinal de entrada";
@@ -181,10 +196,12 @@ function score(smaFast, smaSlow, ret20, rsiV) {
 //         lastSellAt (ms|null, última venda do robô), now}
 // equityBRL default = cashBRL; classExposureBRL = R$ já investido na mesma classe (cap maxClassPct).
 // highs/lows (alinhados com closes) alimentam o ATR; sem eles o stop cai no stopPct fixo.
-// Devolve {action:'buy'|'sell'|'hold', reason, score, indicators, valueBRL?, sellQty?}.
-// sellQty = qty inteira (stop/trailing/tendência/tempo) ou parcial (alvo com takeSellPct 0<x<100).
-// NOTA: evaluate é pura; quem chama deve manter position.peakBRL atualizado (trailing)
-// e marcar position.taken após venda parcial no alvo (não revende a mesma parte).
+// Devolve {action:'buy'|'sell'|'short'|'cover'|'hold', reason, score, indicators, valueBRL?, sellQty?}.
+// sellQty = qty inteira (stop/trailing/reversão/tempo) ou parcial (alvo com takeSellPct 0<x<100);
+// em 'cover' é a quantidade do short a recomprar.
+// position.short = true para posição vendida (qty positiva aqui; a carteira guarda negativa),
+// com troughBRL no lugar de peakBRL. NOTA: evaluate é pura; quem chama mantém peakBRL/troughBRL,
+// e marca position.taken após venda parcial no alvo (não revende a mesma parte).
 export function evaluate({
   cfg: rawCfg, closes, highs, lows, priceBRLNow, position,
   positionCount = 0, cashBRL = 0, equityBRL = null, classExposureBRL = 0,
@@ -199,7 +216,8 @@ export function evaluate({
   const vol = volatilityPct(cs, 20);
   const lastClose = cs.length ? cs[cs.length - 1] : null;
   const atrP = atrPct(closes, highs, lows, 14);
-  const indicators = { smaFast, smaSlow, rsi: rsiV, ret20, vol, atrPct: atrP };
+  const regime = regimeOf(cs); // alta = segue tendência; baixa = short (ou repique opt-in)
+  const indicators = { smaFast, smaSlow, rsi: rsiV, ret20, vol, atrPct: atrP, regime };
   const sc = score(smaFast, smaSlow, ret20, rsiV);
   const hold = (reason) => ({ action: "hold", reason, score: sc, indicators });
 
@@ -212,49 +230,67 @@ export function evaluate({
     : cfg.stopPct;
 
   const held = !!(position && position.qty > 0);
+  const isShort = held && position.short === true; // posição vendida: lucro quando o preço cai
+  const dir = isShort ? -1 : 1;
   let heldPnl = null;
   if (held) {
     const avg = position.avgBRL > 0 ? position.avgBRL : null;
-    const pnlPct = avg != null ? ((priceBRLNow - avg) / avg) * 100 : null;
+    const pnlPct = avg != null ? ((priceBRLNow - avg) / avg) * 100 * dir : null;
     heldPnl = pnlPct;
-    const sell = (reason, sellQty) => ({ action: "sell", reason, score: sc, indicators, sellQty });
+    const exit = (reason, sellQty) => ({ action: isShort ? "cover" : "sell", reason, score: sc, indicators, sellQty });
     // 1) stop loss (prejuízo sobre o preço médio; stop possivelmente calibrado por ATR)
     if (pnlPct != null && pnlPct <= -stopPct)
-      return sell(`stop loss (${pnlPct.toFixed(1)}%)`, position.qty);
-    // 2) trailing stop: % abaixo do topo (só protege ganho acima da entrada; pico em BRL)
-    const peak = Math.max(position.peakBRL ?? avg ?? 0, priceBRLNow, avg ?? 0);
-    if (cfg.trailPct > 0 && avg != null && peak > avg && priceBRLNow <= peak * (1 - cfg.trailPct / 100))
-      return sell(`trailing stop (${cfg.trailPct}% do topo, pico ${peak.toFixed(2)})`, position.qty);
+      return exit(`stop loss (${pnlPct.toFixed(1)}%)`, position.qty);
+    // 2) trailing stop: % do topo (long) ou do fundo (short), só protege ganho acima da entrada.
+    // Piso no preço médio: depois de ativar, o trailing não devolve o lucro abaixo da entrada.
+    if (isShort) {
+      const trough = Math.min(position.troughBRL ?? avg ?? Infinity, priceBRLNow, avg ?? Infinity);
+      const trailLevel = Math.min(avg ?? Infinity, trough * (1 + cfg.trailPct / 100));
+      if (cfg.trailPct > 0 && avg != null && trough < avg && priceBRLNow >= trailLevel)
+        return exit(`trailing stop (${cfg.trailPct}% do fundo, fundo ${trough.toFixed(2)})`, position.qty);
+    } else {
+      const peak = Math.max(position.peakBRL ?? avg ?? 0, priceBRLNow, avg ?? 0);
+      const trailLevel = Math.max(avg ?? 0, peak * (1 - cfg.trailPct / 100));
+      if (cfg.trailPct > 0 && avg != null && peak > avg && priceBRLNow <= trailLevel)
+        return exit(`trailing stop (${cfg.trailPct}% do topo, pico ${peak.toFixed(2)})`, position.qty);
+    }
     // 3) alvo de lucro: venda parcial (takeSellPct 0<x<100) uma vez; resto segue trailing/tendência/tempo
     if (pnlPct != null && pnlPct >= cfg.takePct) {
       const frac = clamp(cfg.takeSellPct, 0, 100);
       if (frac <= 0 || frac >= 100)
-        return sell(`alvo de lucro (${pnlPct.toFixed(1)}%)`, position.qty);
+        return exit(`alvo de lucro (${pnlPct.toFixed(1)}%)`, position.qty);
       if (!position.taken)
-        return sell(`alvo de lucro parcial (${pnlPct.toFixed(1)}%, vende ${frac}%)`, Math.round(position.qty * frac / 100 * 1e8) / 1e8);
+        return exit(`alvo de lucro parcial (${pnlPct.toFixed(1)}%, vende ${frac}%)`, Math.round(position.qty * frac / 100 * 1e8) / 1e8);
       // alvo já realizado na parcial: cai para trailing/tendência/tempo/mantida
     }
-    // 4) tendência rompeu
-    if (smaFast < smaSlow && lastClose < smaSlow)
-      return sell("tendência rompeu (MM9 abaixo da MM21)", position.qty);
+    // 4) reversão: short sai quando a tendência vira; long de repique sai na MM21/RSI
+    if (isShort) {
+      if (smaFast > smaSlow && lastClose > smaSlow)
+        return exit("tendência virou (MM9 acima da MM21)", position.qty);
+    } else if (regime === "down" && position.bounce === true) {
+      if (lastClose >= smaSlow || (rsiV != null && rsiV >= 60))
+        return exit("repique concluído (MM21/RSI normalizou)", position.qty);
+    } else if (smaFast < smaSlow && lastClose < smaSlow)
+      return exit("tendência rompeu (MM9 abaixo da MM21)", position.qty);
     // 5) time stop (posição aberta há mais que N min)
     if (cfg.timeStopMin > 0 && position.openedAt && now - position.openedAt >= cfg.timeStopMin * 60000)
-      return sell(`time stop (aberta há ${Math.round((now - position.openedAt) / 60000)}min)`, position.qty);
+      return exit(`time stop (aberta há ${Math.round((now - position.openedAt) / 60000)}min)`, position.qty);
     // sem saída: se robotTopUp, pode somar mais capital na posição (fall-through p/ condições de entrada + caps)
-    // ... MAS NUNCA numa posição com prejuízo (pnlPct < 0): não injeta capital em ativo perdedor.
-    if (!(cfg.robotTopUp !== false && !position.taken && (pnlPct == null || pnlPct >= 0)))
+    // ... MAS só com lucro >= topUpMinPct, no regime a favor (long em alta, short em baixa).
+    const topUpRegimeOk = isShort ? regime !== "up" : regime !== "down";
+    if (!(cfg.robotTopUp !== false && !position.taken && (pnlPct == null || pnlPct >= cfg.topUpMinPct) && topUpRegimeOk))
       return hold(pnlPct != null ? `posição mantida (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(1)}%)` : "posição mantida");
   }
   const mantida = () => hold(heldPnl != null ? `posição mantida (${heldPnl >= 0 ? "+" : ""}${heldPnl.toFixed(1)}%)` : "posição mantida");
 
-  if (!held && positionCount >= cfg.maxPositions) return hold("limite de posições do robô"); // slot só p/ posição nova
+  if (!held && cfg.maxPositions > 0 && positionCount >= cfg.maxPositions) return hold("limite de posições do robô"); // 0 = sem teto fixo: caps decidem
   if (lastSellAt && now - lastSellAt < cfg.cooldownMin * 60000) return held ? mantida() : hold("cooldown pós-venda");
   const equity = Number.isFinite(equityBRL) && equityBRL > 0 ? equityBRL : cashBRL;
   const valueBRL = cfg.riskPct > 0
     ? riskOrderBRL({
         equityBRL: equity, cashBRL, riskPct: cfg.riskPct, stopPct,
         maxOrderPct: cfg.maxOrderPct, maxClassPct: cfg.maxClassPct, classExposureBRL,
-        roundTripCost: 2 * execCost({ spreadPct: cfg.spreadPct, slippagePct: cfg.slippagePct }),
+        roundTripCost: 2 * execCost({ spreadPct: cfg.spreadPct, slippagePct: cfg.slippagePct, feePct: cfg.feePct }),
       })
     : autoOrderBRL({ cashBRL, ret20, vol, maxVolPct: cfg.maxVolPct });
   // caps de exposição (valem p/ os dois modos e p/ top-up):
@@ -264,15 +300,32 @@ export function evaluate({
   const capped = Math.min(valueBRL, cashBRL, classRoom, robotRoom);
   if (capped < MIN_ORDER_BRL) return held ? mantida() : hold("caixa insuficiente p/ ordem mínima");
 
-  if (!(smaFast > smaSlow && lastClose > smaSlow)) return held ? mantida() : hold("sem tendência de alta (MM9 × MM21)");
-  if (ret20 == null || ret20 <= 0) return held ? mantida() : hold("momentum 20 barras sem força");
-  if (rsiV != null && rsiV > 75) return held ? mantida() : hold(`RSI alto demais (${rsiV.toFixed(0)}) — não perseguir`);
+  if (regime === "down") {
+    // Repique (opt-in, só sem posição): compra exaustão confirmada, alvo na MM21.
+    if (!held && cfg.bounceEnabled) {
+      const rsiPrev = cs.length > 15 ? rsi(cs.slice(0, -1), 14) : null;
+      const crossed = rsiPrev != null && rsiPrev < 30 && rsiV != null && rsiV >= 30;
+      if (crossed && lastClose > smaFast)
+        return { action: "buy", addTo: false, bounce: true, reason: `repique em baixa · RSI ${rsiV.toFixed(0)} · virada`, score: sc, indicators, valueBRL: Math.floor(capped) };
+    }
+    // Short de tendência (padrão em baixa): espelho da entrada comprada.
+    if (!(smaFast < smaSlow && lastClose < smaSlow)) return held ? mantida() : hold("sem tendência de baixa (MM9 × MM21)");
+    if (ret20 == null || ret20 >= 0) return held ? mantida() : hold("momentum 20 barras sem força");
+    if (rsiV != null && rsiV < 25) return held ? mantida() : hold(`RSI baixo demais (${rsiV.toFixed(0)}) — não perseguir queda`);
+  } else {
+    if (!(smaFast > smaSlow && lastClose > smaSlow)) return held ? mantida() : hold("sem tendência de alta (MM9 × MM21)");
+    if (ret20 == null || ret20 <= 0) return held ? mantida() : hold("momentum 20 barras sem força");
+    if (rsiV != null && rsiV > 75) return held ? mantida() : hold(`RSI alto demais (${rsiV.toFixed(0)}) — não perseguir`);
+  }
   if (vol != null && vol > cfg.maxVolPct) return held ? mantida() : hold(`volatilidade alta (${vol.toFixed(1)}%)`);
 
+  const shortEntry = regime === "down";
   return {
-    action: "buy",
+    action: shortEntry ? "short" : "buy",
     addTo: held, // top-up numa posição já aberta vs nova entrada
-    reason: `${held ? "aumentar posição · " : ""}tendência de alta · retorno 20b ${ret20 >= 0 ? "+" : ""}${ret20.toFixed(1)}%${rsiV != null ? ` · RSI ${rsiV.toFixed(0)}` : ""}`,
+    reason: shortEntry
+      ? `${held ? "aumentar short · " : ""}tendência de baixa · retorno 20b ${ret20.toFixed(1)}%${rsiV != null ? ` · RSI ${rsiV.toFixed(0)}` : ""}`
+      : `${held ? "aumentar posição · " : ""}tendência de alta · retorno 20b ${ret20 >= 0 ? "+" : ""}${ret20.toFixed(1)}%${rsiV != null ? ` · RSI ${rsiV.toFixed(0)}` : ""}`,
     score: sc,
     indicators,
     valueBRL: Math.floor(capped), // arredonda p/ baixo: nunca acima de caixa/cap da classe/patrimônio

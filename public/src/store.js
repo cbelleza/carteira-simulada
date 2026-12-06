@@ -1,13 +1,13 @@
 // Persistência local (localStorage, prefixo cs-*). Sem login/D1 no v1: dado
 // financeiro pessoal fica no dispositivo, como o ts-pos do trading-stock.
 // Validação na leitura: estado corrompido volta à carteira nova, nunca quebra o boot.
-import { newState } from "./portfolio.js";
+import { newState, INITIAL_CASH, MIN_ORDER_BRL } from "./portfolio.js";
 import { DEFAULT_BOT_CFG, BOT_MODES } from "./bot.js";
 import { canon } from "./symbols.js";
 import { normalizeMarkets } from "./market.js";
 import { CLS_VERSION } from "./config.js";
 
-export const DEFAULT_WATCH = ["BTCUSD", "ETHUSD", "SOLUSDT", "DOGEUSDT", "BNBUSDT", "BTCBRL", "GOLD", "PETR4", "VALE3", "ITUB4", "BBAS3", "WEGE3", "MGLU3", "ABEV3", "BPAC11", "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA"];
+export const DEFAULT_WATCH = []; // vazio quando o robô está desligado e a simulação parada
 
 const load = (k, fallback) => {
   try {
@@ -30,12 +30,14 @@ export function loadState() {
   const clean = newState(Number.isFinite(s.initialCash) && s.initialCash > 0 ? s.initialCash : 100000);
   clean.cash = s.cash;
   for (const [sym, p] of Object.entries(s.positions)) {
-    if (p && Number.isFinite(p.qty) && p.qty > 0 && Number.isFinite(p.avgBRL) && p.avgBRL > 0)
+    if (p && Number.isFinite(p.qty) && p.qty !== 0 && Number.isFinite(p.avgBRL) && p.avgBRL > 0)
       clean.positions[canon(sym)] = {
         qty: p.qty, avgBRL: p.avgBRL, cur: p.cur || null,
         openedAt: Number.isFinite(p.openedAt) ? p.openedAt : undefined, // time stop
-        peakBRL: Number.isFinite(p.peakBRL) ? p.peakBRL : undefined, // trailing
+        peakBRL: Number.isFinite(p.peakBRL) ? p.peakBRL : undefined, // trailing (long)
+        troughBRL: Number.isFinite(p.troughBRL) ? p.troughBRL : undefined, // trailing (short)
         taken: p.taken === true ? true : undefined, // parcial no alvo
+        bounce: p.bounce === true ? true : undefined, // entrada de repique
       };
   }
   clean.trades = s.trades.filter((t) =>
@@ -48,11 +50,19 @@ export function loadState() {
 }
 export const saveState = (s) => save("cs-state", s);
 
+// Capital inicial editável: persistido à parte para sobreviver ao reset simbólico.
+export const loadCapital = () => {
+  const v = load("cs-capital", null);
+  return Number.isFinite(v) && v >= MIN_ORDER_BRL && v <= 1e12 ? v : INITIAL_CASH;
+};
+export const saveCapital = (v) => save("cs-capital", v);
+
 export function loadWatch() {
   const w = load("cs-watch", null);
-  return Array.isArray(w) && w.length && w.every((x) => typeof x === "string") ? w.map(canon) : [...DEFAULT_WATCH];
+  return Array.isArray(w) && w.every((x) => typeof x === "string") ? w.map(canon) : [...DEFAULT_WATCH];
 }
-export const saveWatch = (w) => save("cs-watch", w);
+export const saveWatch = (w, auto = false) => { save("cs-watch", w); save("cs-watch-auto", auto); };
+export const loadWatchAuto = () => load("cs-watch-auto", false) === true;
 
 export function loadCls() {
   const c = load("cs-cls", null);
@@ -64,7 +74,9 @@ export const saveCls = (m) => save("cs-cls", { v: CLS_VERSION, map: m });
 export function loadBotCfg() {
   const c = load("cs-botcfg", null);
   const mode = BOT_MODES.includes(c?.mode) ? c.mode : DEFAULT_BOT_CFG.mode;
-  return { ...DEFAULT_BOT_CFG, ...(c && typeof c === "object" ? c : {}), mode, markets: normalizeMarkets(c?.markets) };
+  const cfg = { ...DEFAULT_BOT_CFG, ...(c && typeof c === "object" ? c : {}), mode, markets: normalizeMarkets(c?.markets) };
+  if (cfg.maxPositions === 6) cfg.maxPositions = 0; // migra o default antigo p/ automático
+  return cfg;
 }
 export const saveBotCfg = (c) => save("cs-botcfg", c);
 

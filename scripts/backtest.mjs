@@ -12,7 +12,7 @@
 // interna do backtest — não há conversão de FX aqui; compare com buy-and-hold na
 // MESMA série. Custos em % aplicados por lado (spread metade + slippage).
 import { evaluate, DEFAULT_BOT_CFG, modePreset } from "../public/src/bot.js";
-import { newState, buyByValue, sellQty, valuation, MIN_ORDER_BRL } from "../public/src/portfolio.js";
+import { newState, buyByValue, sellQty, valuation, MIN_ORDER_BRL, openShort, coverShortQty } from "../public/src/portfolio.js";
 
 // bars: [{t?,o?,h?,l?,c,v?}]. Sem h/l -> = c. Devolve série normalizada.
 function normBars(bars) {
@@ -45,9 +45,9 @@ export function runBacktest(bars, opts = {}) {
     warmup = 30, // barras mínimas antes de operar (evaluate exige >=30)
   } = opts;
   const B = normBars(bars);
-  const COSTS = { spreadPct: Number(costs.spreadPct) || 0, slippagePct: Number(costs.slippagePct) || 0 };
-  // cfg.spreadPct/slippagePct refletem os COSTS (evaluate usa no risk sizing; execução usa COSTS)
-  const C = { ...DEFAULT_BOT_CFG, enabled: true, ...cfg, spreadPct: COSTS.spreadPct, slippagePct: COSTS.slippagePct };
+  const COSTS = { spreadPct: Number(costs.spreadPct) || 0, slippagePct: Number(costs.slippagePct) || 0, feePct: Number(costs.feePct) || 0 };
+  // cfg.spreadPct/slippagePct/feePct refletem os COSTS (evaluate usa no risk sizing; execução usa COSTS)
+  const C = { ...DEFAULT_BOT_CFG, enabled: true, ...cfg, spreadPct: COSTS.spreadPct, slippagePct: COSTS.slippagePct, feePct: COSTS.feePct };
   const state = newState(initialCash);
   const closes = B.map((b) => b.c);
   const highs = B.map((b) => b.h);
@@ -60,7 +60,8 @@ export function runBacktest(bars, opts = {}) {
     const bar = B[i];
     const now = bar.t;
     const pos = state.positions[sym] || null;
-    if (pos) pos.peakBRL = Math.max(pos.peakBRL ?? bar.c, bar.c);
+    if (pos?.qty > 0) pos.peakBRL = Math.max(pos.peakBRL ?? bar.c, bar.c);
+    if (pos?.qty < 0) pos.troughBRL = Math.min(pos.troughBRL ?? bar.c, bar.c);
     const equityNow = valuation(state, { [sym]: bar.c }, COSTS).equity;
     const ev = evaluate({
       cfg: C,
@@ -69,25 +70,39 @@ export function runBacktest(bars, opts = {}) {
       highs: highs.slice(0, i + 1),
       lows: lows.slice(0, i + 1),
       priceBRLNow: bar.c,
-      position: pos,
+      position: pos ? { ...pos, qty: Math.abs(pos.qty), short: pos.qty < 0 } : null,
       positionCount: Object.keys(state.positions).length,
       cashBRL: state.cash,
       equityBRL: equityNow,
-      classExposureBRL: pos ? pos.qty * bar.c : 0, // classe única no backtest = a própria posição
+      classExposureBRL: pos ? Math.abs(pos.qty) * bar.c : 0, // classe única no backtest = a própria posição
       lastSellAt,
       now,
     });
 
-    if (ev.action === "sell" && pos && pos.qty > 0) {
+    if (ev.action === "cover" && pos && pos.qty < 0) {
+      const shortQty = -pos.qty;
+      const qty = Math.min(ev.sellQty ?? shortQty, shortQty);
+      const r = coverShortQty(state, sym, qty, bar.c, { cur: "BRL", origin: "bot", reason: ev.reason, at: now }, COSTS);
+      if (r.ok) {
+        lastSellAt = now;
+        if (state.positions[sym] && qty < shortQty) state.positions[sym].taken = true;
+      }
+    } else if (ev.action === "sell" && pos && pos.qty > 0) {
       const qty = Math.min(ev.sellQty ?? pos.qty, pos.qty);
       const r = sellQty(state, sym, qty, bar.c, { cur: "BRL", origin: "bot", reason: ev.reason, at: now }, COSTS);
       if (r.ok) {
         lastSellAt = now;
         if (state.positions[sym] && qty < pos.qty) state.positions[sym].taken = true;
       }
-    } else if (ev.action === "buy" && !state.positions[sym] && state.cash >= MIN_ORDER_BRL) {
+    } else if ((ev.action === "buy" || ev.action === "short") && state.cash >= MIN_ORDER_BRL) {
       const value = Math.min(ev.valueBRL ?? 0, state.cash);
-      if (value >= MIN_ORDER_BRL) buyByValue(state, sym, value, bar.c, { cur: "BRL", origin: "bot", reason: ev.reason, at: now }, COSTS);
+      if (value >= MIN_ORDER_BRL) {
+        if (ev.action === "short") openShort(state, sym, value, bar.c, { cur: "BRL", origin: "bot", reason: ev.reason, at: now }, COSTS);
+        else {
+          const r = buyByValue(state, sym, value, bar.c, { cur: "BRL", origin: "bot", reason: ev.reason, at: now }, COSTS);
+          if (r.ok && ev.bounce) state.positions[sym].bounce = true;
+        }
+      }
     }
 
     const eq = valuation(state, { [sym]: bar.c }, COSTS).equity;
@@ -101,6 +116,10 @@ export function runBacktest(bars, opts = {}) {
   let closeTrade = null;
   if (last && state.positions[sym]?.qty > 0) {
     const r = sellQty(state, sym, state.positions[sym].qty, last.c, { cur: "BRL", origin: "bot", reason: "fim do backtest", at: last.t }, COSTS);
+    closeTrade = r.ok ? r.trade : null;
+    if (equityCurve.length) equityCurve[equityCurve.length - 1].equity = valuation(state, { [sym]: last.c }, COSTS).equity;
+  } else if (last && state.positions[sym]?.qty < 0) {
+    const r = coverShortQty(state, sym, -state.positions[sym].qty, last.c, { cur: "BRL", origin: "bot", reason: "fim do backtest", at: last.t }, COSTS);
     closeTrade = r.ok ? r.trade : null;
     if (equityCurve.length) equityCurve[equityCurve.length - 1].equity = valuation(state, { [sym]: last.c }, COSTS).equity;
   }
@@ -143,6 +162,7 @@ async function main(argv) {
   const mode = flag("mode", "trend");
   const spreadPct = Number(flag("spread", "0.1")) || 0;
   const slippagePct = Number(flag("slippage", "0.1")) || 0;
+  const feePct = Number(flag("fee", "0.1")) || 0; // taxa da corretora por lado (Binance spot 0,1%)
   const initialCash = Number(flag("cash", "100000")) || 100000;
   const file = flag("file", null);
   const range = flag("range", modePreset(mode).range);
@@ -157,10 +177,10 @@ async function main(argv) {
     bars = pts || [];
   }
 
-  const r = runBacktest(bars, { sym, cfg: modePreset(mode), costs: { spreadPct, slippagePct }, initialCash });
+  const r = runBacktest(bars, { sym, cfg: modePreset(mode), costs: { spreadPct, slippagePct, feePct }, initialCash });
   const pct = (v) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`);
   console.log(`Backtest simulado · ${sym} · ${r.bars} barras · range ${range} · modo ${mode}`);
-  console.log(`custo/simulado por lado: spread ${spreadPct}% + slippage ${slippagePct}%`);
+  console.log(`custo/simulado por lado: spread ${spreadPct}% + slippage ${slippagePct}% + taxa ${feePct}%`);
   console.log(`operações: ${r.numTrades} (${r.numBuys} compras / ${r.numSells} vendas)`);
   console.log(`realizado: ${r.realizedBRL.toFixed(2)} · patrimônio final: ${r.finalEquity.toFixed(2)}`);
   console.log(`retorno: ${pct(r.returnPct)} · max drawdown: ${r.maxDrawdownPct.toFixed(2)}%`);

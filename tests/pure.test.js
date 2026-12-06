@@ -2,7 +2,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { nearestIdx, fmtDay, rangeStats, chartKind } from "../public/src/chart.js";
-import { norm, fmt, dec, canon, sparklineSVG, fmtPct, formatBRLInput } from "../public/src/symbols.js";
+import { norm, fmt, dec, priceDec, canon, sparklineSVG, fmtPct, formatBRLInput } from "../public/src/symbols.js";
 import { buscaFor } from "../srv/tvsearch.js";
 
 describe("helpers puros do gráfico", () => {
@@ -84,5 +84,34 @@ describe("buscaFor (srv/tvsearch.js)", () => {
     assert.equal(out.length, 3);
     assert.equal(out[0].s, "NASDAQ:AA0");
     assert.equal(out[0].d, "A 0");
+  });
+});
+
+describe("capital inicial persistido", () => {
+  it("loadCapital: padrão 100000, inválido cai no padrão, válido sobrevive", async () => {
+    const mem = new Map();
+    globalThis.localStorage = {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+    };
+    const { loadCapital, saveCapital } = await import("../public/src/store.js");
+    assert.equal(loadCapital(), 100000);
+    saveCapital(250000);
+    assert.equal(loadCapital(), 250000);
+    saveCapital(1);
+    assert.equal(loadCapital(), 100000);
+    delete globalThis.localStorage;
+  });
+});
+
+describe("priceDec", () => {
+  it("cripto barata mostra casas suficientes, sem virar 0,00", () => {
+    assert.equal(priceDec("PEPEUSDT", 0.0000035), 8);
+    assert.ok(priceDec("PEPEUSDT", 0.0000001) >= 8);
+    assert.equal(priceDec("BTCUSD", 46646), 2);
+    assert.equal(priceDec("AAPL", 138.8), 4);
+    assert.equal(priceDec("PETR4", 41), 4);
+    assert.equal(priceDec("X", null), 2);
   });
 });

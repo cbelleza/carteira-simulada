@@ -33,12 +33,12 @@
 </header>
 
 <section class="kpis" aria-label="Resumo da carteira">
-  <div class="kpi kpi-main"><span>Patrimônio</span><strong id="k-equity">—</strong><small id="k-return"></small></div>
-  <div class="kpi"><span>Caixa livre</span><strong id="k-cash">—</strong><small id="k-cashpct"></small></div>
-  <div class="kpi"><span>Em posições</span><strong id="k-invested">—</strong><small>a mercado</small></div>
-  <div class="kpi"><span>Lucro realizado</span><strong id="k-realized">—</strong><small>operações encerradas</small></div>
-  <div class="kpi"><span>Lucro aberto</span><strong id="k-open">—</strong><small>posições atuais</small></div>
-  <div class="kpi"><span>Resultado total</span><strong id="k-total">—</strong><small id="k-initial"></small></div>
+  <div class="kpi kpi-main"><span>Patrimônio</span><label class="capital-edit"><input id="capital" type="text" inputmode="numeric" aria-label="Patrimônio inicial em reais" autocomplete="off"></label></div>
+  <div class="kpi"><span>Caixa livre</span><strong id="k-cash">—</strong></div>
+  <div class="kpi"><span>Em posições</span><strong id="k-invested">—</strong></div>
+  <div class="kpi"><span>Lucro realizado</span><strong id="k-realized">—</strong></div>
+  <div class="kpi"><span>Lucro aberto</span><strong id="k-open">—</strong></div>
+  <div class="kpi"><span>Resultado total</span><strong id="k-total">—</strong></div>
 </section>
 <p id="unpriced" class="warn" hidden>Sem preço atualizado para alguma posição: patrimônio parcial, sem número inventado.</p>
 
@@ -46,22 +46,20 @@
   <main class="col-main">
     <section class="panel" aria-labelledby="h-monitor">
       <div class="panel-head">
-        <h2 id="h-monitor">Monitor</h2>
+        <h2 id="h-monitor">Monitor <span id="watch-count" class="muted small"></span></h2>
         <form id="add-form">
-          <input id="add-sym" type="text" placeholder="PETR4, AAPL, BTC…" aria-label="Símbolo para adicionar" autocomplete="off">
+          <input id="add-sym" type="text" placeholder="Adicionar: PETR4, AAPL, BTC…" aria-label="Símbolo para adicionar" autocomplete="off">
           <button type="submit">Adicionar</button>
-          <button id="btn-search" type="button">Buscar</button>
         </form>
       </div>
-      <div id="search-results" class="search-results" hidden></div>
       <div class="tblwrap monitor-wrap" tabindex="0" aria-label="Lista do monitor com rolagem própria">
+        <p id="watch-empty" class="muted" hidden>Ligue o autopiloto para montar a carteira de oportunidades.</p>
         <table class="tbl" id="watch-table">
           <thead><tr><th>Ativo</th><th>Sessão</th><th class="num">Preço</th><th class="num">Variação</th><th class="num">Posição</th><th class="num">Sinal do robô</th><th>Mini</th><th><span class="sr-only">Remover</span></th></tr></thead>
           <tbody id="watch-body"></tbody>
         </table>
       </div>
       <p id="watch-status" class="status" aria-live="polite"></p>
-      <p class="muted small">A lista rola dentro do painel; o resto da página fica no lugar.</p>
     </section>
 
     <dialog id="add-pos-dialog" class="add-dialog" aria-labelledby="add-pos-title">
@@ -102,7 +100,7 @@
       <h2 id="h-pos">Posições</h2>
       <div class="tblwrap">
         <table class="tbl">
-          <thead><tr><th>Ativo</th><th class="num">Qtd</th><th class="num">Preço médio</th><th class="num">Atual</th><th class="num">Valor</th><th class="num">Resultado</th><th><span class="sr-only">Ações</span></th></tr></thead>
+          <thead><tr><th>Ativo</th><th class="num">Qtd</th><th class="num">Preço médio</th><th class="num">Atual</th><th class="num">Exposição</th><th class="num">Resultado</th><th><span class="sr-only">Ações</span></th></tr></thead>
           <tbody id="pos-body"></tbody>
         </table>
       </div>
@@ -138,26 +136,22 @@
           </label>
           <label>Stop loss (%)<input id="cfg-stop" type="number" min="1" max="50" step="0.5"></label>
           <label>Alvo (%)<input id="cfg-take" type="number" min="1" max="100" step="0.5"></label>
-          <label>Máx. posições<input id="cfg-maxpos" type="number" min="1" max="20" step="1"></label>
           <label title="Quanto do patrimônio o robô pode ter investido no total (não só caixa). Ajustável mesmo com o robô rodando.">Alocação robô %<input id="cfg-robot-budget" type="number" min="1" max="1000" step="5"></label>
           <label>Cooldown (min)<input id="cfg-cooldown" type="number" min="0" step="5"></label>
           <label>Rodada (seg)<input id="cfg-interval" type="number" min="15" step="5"></label>
           <label>Vol. máx. (%)<input id="cfg-vol" type="number" min="1" max="100" step="0.5"></label>
         </div>
         <label class="field">Mercado do robô
-          <select id="cfg-market">
-            <option value="all">Todos</option>
+          <select id="cfg-market" aria-label="Carteira recomendada do robô">
+            <option value="all">Mista (cripto + B3 + EUA)</option>
             <option value="crypto">Cripto 24h</option>
             <option value="b3">B3</option>
             <option value="us">EUA</option>
-            <option value="cfd">Ouro/CFD</option>
-            <option value="unknown">Outros</option>
           </select>
         </label>
         <p id="market-hint" class="muted small"></p>
-        <button id="btn-analyze" type="button" class="primary">Analisar oportunidades agora</button>
         <h3>Melhores sinais agora</h3>
-        <ol id="opp-list" class="opp-list"><li class="muted">Rode “Analisar” ou ative o autopiloto.</li></ol>
+        <ol id="opp-list" class="opp-list"><li class="muted">Ative o autopiloto para ver os sinais.</li></ol>
         <h3>Registro do robô</h3>
         <ol id="bot-log" class="bot-log"><li class="muted">Sem operações do robô ainda.</li></ol>
       </details>
@@ -195,7 +189,6 @@
 </div>
 
 <footer class="foot">
-  <p>Simulador educacional com dados gratuitos de mercado (atraso conforme a fonte). Não é recomendação de investimento e não executa ordens reais. Robô opera apenas sobre o saldo fictício deste navegador (localStorage). Sem garantia de lucro.</p>
 </footer>
 <script type="module" src="/src/main.js"></script>
 </body>

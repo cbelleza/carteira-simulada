@@ -20,7 +20,8 @@ Sem o Worker de pé (`npm run dev` sozinho), o monitor e o gráfico funcionam; s
 - Preço médio (PM) em BRL recalcula a cada compra; não muda na venda. Resultado realizado = `(preço da venda − PM) × quantidade`; resultado aberto = `(preço atual − PM) × quantidade`.
 - Patrimônio = caixa + Σ(posição × preço atual). Ativo em dólar converte pelo câmbio AwesomeAPI (bid/ask realtime); sem câmbio publicado ou com mais de 10 min, o ativo em USD não opera — nada é inventado.
 - Execução pelo **último preço válido, com horário na tela**. Cotação com mais de 10 min (ou ausente) bloqueia manual e robô. Fora de pregão, o preço é a última referência da fonte (B3 tem delay de ~15 min na origem).
-- Frações de ativo liberadas; **taxa de corretora zero**; **robô e backtest simulam spread+slippage** por lado (`spreadPct`/`slippagePct`, padrão 0,1%+0,1%; manual sem custo); sem IR, dividendos ou splits.
+- Campo **Capital inicial** no topo (valor formatado `100.000,00`): editar reinicia a simulação com o novo saldo e, com o autopiloto ligado, reinicia o robô e recompõe a carteira. Piso R$ 100.
+- Frações de ativo liberadas; **taxa de corretora simulada** no robô/backtest (`feePct`, padrão 0,1% por lado — Binance spot; 0,075% com desconto BNB); **robô e backtest simulam spread+slippage** por lado (`spreadPct`/`slippagePct`, padrão 0,1%+0,1%; manual sem custo); sem IR, dividendos ou splits.
 - Posição sem preço atualizado aparece sem resultado (nunca R$ 0 falso) e o patrimônio é marcado parcial.
 
 ## Pregão e cotações ao vivo
@@ -37,37 +38,42 @@ Desligado por padrão. Ligado, ele roda a cada intervalo configurado (padrão 15
 
 **Entrada** (sem posição no ativo), tudo junto:
 
+- **regime pela média longa** (`regimeOf`, 200 barras; sem 200 usa a média disponível): em alta segue tendência comprada; em baixa abre **short** (MM9<MM21 + preço abaixo da MM21 + retorno 20b<0 + RSI≥25). Com `bounceEnabled` ligado, a baixa troca o short por **repique** comprado (RSI-14 cruza 30 para cima + preço na MM9, alvo MM21/RSI 60);
 - tendência de alta: MM9 > MM21 e último fechamento acima da MM21;
 - momentum: retorno das últimas 20 barras > 0;
 - RSI-14 ≤ 75 (não persegue topo);
 - volatilidade (desvio dos retornos das últimas 20 barras) ≤ 6%/barra;
-- menos de 6 posições abertas no total (`maxPositions`, só p/ posição **nova**) e fora do cooldown;
+- sem teto fixo de posições (`maxPositions` padrão 0 = automático): o robô abre quantas posições caibam nos limites de risco por ordem, por classe, orçamento total e caixa; fora do cooldown;
 - **dimensionamento por risco** (`riskPct`, padrão 1%): ordem = risco% do patrimônio ÷ distância-até-o-stop; caps `maxOrderPct` 25% por ordem, `maxClassPct` 30% por classe, `robotBudgetPct` 100% total, caixa; piso R$ 100. Com `riskPct=0`, volta ao sizing automático (5% do caixa ajustado por momentum/volatilidade).
 - compras **ranqueadas por score** (melhor oportunidade primeiro) até os limites da rodada; vendas saem antes das compras.
 
-**Top-up (aumentar posição)**: com `robotTopUp` (padrão on), sem nenhuma saída, o robô também **soma capital** numa posição já aberta — mesmas condições de entrada e **mesmos caps** (`maxOrderPct`, `maxClassPct`, `robotBudgetPct`, caixa); `maxPositions` não bloqueia somar; não soma após venda parcial (`taken`); **nunca injeta capital numa posição com prejuízo** (`pnlPct<0`); recalcula PM. `robotBudgetPct` (**Alocação robô %**, padrão 100) = teto do **total investido** pelo robô em % do patrimônio (não só caixa), ajustável **mesmo com o robô rodando**. Manual: **Posições → Aumentar** (popup com % sobre o valor atual da posição, padrão 10%, +/−; piso R$ 100) ou **Operar → Comprar**. Aumentar posição não garante lucro.
+**Top-up (aumentar posição)**: com `robotTopUp` (padrão on), sem nenhuma saída, o robô também **soma capital** numa posição já aberta — mesmas condições de entrada e **mesmos caps** (`maxOrderPct`, `maxClassPct`, `robotBudgetPct`, caixa); `maxPositions` não bloqueia somar;não soma após venda parcial (`taken`); **só soma quando a posição já está em lucro** (`topUpMinPct`, padrão 3%) e no regime a favor (long em alta, short em baixa); recalcula PM. `robotBudgetPct` (**Alocação robô %**, padrão 100) = teto do **total investido** pelo robô em % do patrimônio (não só caixa), ajustável **mesmo com o robô rodando**. Manual: **Posições → Aumentar** (popup com % sobre o valor atual da posição, padrão 10%, +/−; piso R$ 100) ou **Operar → Comprar**. Aumentar posição não garante lucro.
 
 **Saída** (com posição), nesta precedência:
 
 1. **Stop loss** −8% sobre o preço médio → vende tudo (`stopPct`; opcional **calibração por ATR-14** `atrStopMult`, stop = mult × ATR%);
-2. **Trailing stop** `trailPct` 5%: % abaixo do pico desde a entrada, só protege ganho acima do preço médio → vende tudo;
+2. **Trailing stop** `trailPct` 5%: % abaixo do pico desde a entrada, só protege ganho acima do preço médio; piso no preço médio (depois de ativar, não devolve abaixo da entrada) → vende tudo;
 3. **Alvo de lucro** +15% → **venda parcial** `takeSellPct` 50% (0/100 = tudo); o resto segue trailing/tendência/tempo;
-4. **Tendência rompeu**: MM9 abaixo da MM21 com o preço abaixo dela → vende tudo;
-5. **Time stop** `timeStopMin` (0 = off): posição aberta há mais que N min → vende tudo.
+4. **Reversão** (short): MM9 acima da MM21 com o preço acima dela → **cobre** tudo;
+5. **Repique concluído** (posição de repique): volta à MM21 ou RSI ≥ 60 → vende tudo;
+6. **Tendência rompeu** (posição comprada): MM9 abaixo da MM21 com o preço abaixo dela → vende tudo;
+7. **Time stop** `timeStopMin` (0 = off): posição aberta há mais que N min → vende/cobre tudo.
 
-Depois de vender, o robô espera 60 min (configurável) para recomprar o mesmo ativo. Os parâmetros editáveis no painel são stop, alvo, máx. de posições, **Alocação robô %**, cooldown, intervalo e volatilidade máxima; os demais (`trailPct`, `takeSellPct`, `atrStopMult`, `timeStopMin`, `riskPct`, `maxOrderPct`, `maxClassPct`, `spreadPct`, `slippagePct`) têm padrão sensato e ficam salvos. O valor da ordem não é cravado: é calculado a cada rodada. Os parâmetros ficam em **Ajustes** (recolhido por padrão). Em **Mercado do robô**, escolha Todos (padrão), Cripto 24h, B3, EUA, Ouro/CFD ou Outros: só entram na rodada os ativos da classe escolhida, com o motivo “fora do filtro” no sinal. O filtro é salvo junto com a configuração.
+**Posições vendidas (short)**: o robô abre short no regime de baixa e a seção Posições mostra a linha como “vendido (short)”, com valor negativo (passivo) e botão **Cobrir**. O caixa recebe a venda na abertura e paga a recompra na cobertura; o realizado aparece no Histórico. Sem margem ou liquidação forçada no simulador.
+
+Depois de vender, o robô espera 60 min (configurável) para recomprar o mesmo ativo. Os parâmetros editáveis no painel são stop, alvo, **Alocação robô %**, cooldown, intervalo e volatilidade máxima; os demais (`trailPct`, `takeSellPct`, `atrStopMult`, `timeStopMin`, `riskPct`, `maxOrderPct`, `maxClassPct`, `spreadPct`, `slippagePct`, `feePct`, `topUpMinPct`) têm padrão sensato e ficam salvos. O valor da ordem não é cravado: é calculado a cada rodada. Os parâmetros ficam em **Ajustes** (recolhido por padrão). Em **Carteira recomendada**, escolha Mista (padrão), Cripto 24h, B3 ou EUA. O monitor começa vazio; ao ligar o autopiloto ele monta a carteira com os ativos mais líquidos da escolha (scanner TradingView), mostra a quantidade no cabeçalho e a recompõe a cada 5 min conforme o mercado muda. Posições abertas nunca saem do monitor; ao desligar, só elas ficam. A escolha é salva junto com a configuração.
 
 O **score** da coluna “Sinal do robô” ranqueia a oportunidade: espalhamento MM9×MM21 (limitado a ±10 p.p., peso 2) + retorno 20 barras (limitado a ±25%, peso 0,8) + bônus/penalidade por zona de RSI. Não é recomendação — e na rodada **as compras são executadas do maior score ao menor** até os limites.
 
 Estratégia de tendência/momentum simples: ela apanha em mercado lateral e em reversões bruscas. O objetivo do simulador é medir exatamente isso antes de qualquer integração real.
 
-### Custos simulados (spread + slippage)
+### Custos simulados (spread + slippage + taxa)
 
-Compra e venda do robô aplicam custo realista **por lado** (`spreadPct` metade do spread + `slippagePct`, padrão 0,1% + 0,1%): compra paga preço efetivo maior (qty menor), venda recebe menor (realizado e P&L refletem), e a marcação de `valuation` vira valor de **liquidação**. Custo zero = mercado perfeito (compatível). No núcleo: `buyByValue`/`sellQty`/`valuation` aceitam `costs`. Não inclui taxa de corretora, dividendos ou impostos — e nada é promessa de lucro.
+Compra e venda do robô aplicam custo realista **por lado** (`spreadPct` metade do spread + `slippagePct` + `feePct`, padrão 0,1% + 0,1% + 0,1%): compra paga preço efetivo maior (qty menor), venda recebe menor (realizado e P&L refletem), e a marcação de `valuation` vira valor de **liquidação**. A taxa de 0,1% é a da Binance spot no nível comum (0,075% com desconto BNB). Custo zero = mercado perfeito (compatível). No núcleo: `buyByValue`/`sellQty`/`valuation` aceitam `costs`. Não inclui dividendos ou impostos — e nada é promessa de lucro.
 
 ### Backtest simulado
 
-`node scripts/backtest.mjs SYMBOL [--range 3M] [--mode trend|intraday] [--spread 0.1] [--slippage 0.1] [--cash 100000] [--file bars.json]`
+`node scripts/backtest.mjs SYMBOL [--range 3M] [--mode trend|intraday] [--spread 0.1] [--slippage 0.1] [--fee 0.1] [--cash 100000] [--file bars.json]`
 
 Reusa `bot.js` + `portfolio.js`, roda a regra barra a barra sobre histórico OHLC (Binance/Frankfurter/Brapi/Yahoo via `providers`, ou `--file` com `[{t,o,h,l,c,v}]`/`[t,o,h,l,c,v]`), aplica os custos simulados, fecha posição no fim e imprime operações, realizado, patrimônio, retorno, **max drawdown**, **buy-and-hold** na mesma série e diferença. Núcleo puro `runBacktest(bars, opts)` (`scripts/backtest.mjs`), testado. Preço na moeda da série (sem conversão de FX no backtest). Histórico passado não garante futuro.
 

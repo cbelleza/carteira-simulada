@@ -26,6 +26,18 @@ export function norm(s) {
 const DEC = Object.fromEntries(REGISTRY.filter((r) => r.dec).map((r) => [r.code, r.dec]));
 export const dec = (s) => DEC[s] ?? 2;
 
+// Preço com casas suficientes para cripto de baixo valor (PEPE ~0,0000035).
+// `dec` do registry dá 2 para quase tudo; sem isto a cotação aparece "0,00".
+export function priceDec(s, p) {
+  const d = dec(s);
+  if (!(p > 0)) return d;
+  if (p >= 1000) return 2;
+  if (p >= 1) return Math.max(d, 4);
+  if (p >= 0.01) return Math.max(d, 6);
+  if (p >= 0.0001) return 8;
+  return Math.min(12, Math.max(8, Math.ceil(-Math.log10(p)) + 2));
+}
+
 // Códigos de exibição legados -> canônico atual (BTCUSD/ETHUSD; tv segue BINANCE:*USDT). Evita sonda.
 const LEGACY = { BTC: "BTCUSD", ETH: "ETHUSD", BTCUSDT: "BTCUSD", ETHUSDT: "ETHUSD", IRUS: "MOEX", EMBR3: "EMBJ3", "WIN1!": "IBOVFUT", "YM1!": "DJIFUT", "ES1!": "SP500FUT", "NQ1!": "NDXFUT" };
 export const canon = (s) => LEGACY[s] || s;

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { newState, buyByValue, sellQty, valuation, priceBRL, realizedOf, currencyOf, execCost, buyPriceBRL, sellPriceBRL, DEFAULT_COSTS, MIN_ORDER_BRL, INITIAL_CASH } from "../public/src/portfolio.js";
+import { newState, buyByValue, sellQty, valuation, priceBRL, realizedOf, currencyOf, execCost, buyPriceBRL, sellPriceBRL, DEFAULT_COSTS, MIN_ORDER_BRL, INITIAL_CASH, addValueBRL, openShort, coverShortQty } from "../public/src/portfolio.js";
 
 describe("currencyOf", () => {
   it("B3 com dígito é BRL; sem cur, o resto é USD; cur explícito manda", () => {
@@ -144,7 +144,7 @@ describe("valuation", () => {
 
 describe("custos de execução simulados (spread + slippage)", () => {
   it("zero-cost compatibility: sem costs, idêntico ao mercado perfeito", () => {
-    assert.deepEqual(DEFAULT_COSTS, { spreadPct: 0, slippagePct: 0 });
+    assert.deepEqual(DEFAULT_COSTS, { spreadPct: 0, slippagePct: 0, feePct: 0 });
     assert.equal(execCost(), 0);
     assert.equal(buyPriceBRL(100), 100);
     assert.equal(sellPriceBRL(100), 100);
@@ -200,5 +200,86 @@ describe("custos de execução simulados (spread + slippage)", () => {
     assert.ok(withCost.rows[0].valueBRL < plain.rows[0].valueBRL);
     assert.ok(withCost.totalPnl < plain.totalPnl); // P&L reflete custo
     assert.ok(withCost.equity < plain.equity);
+  });
+});
+
+describe("addValueBRL (Aumentar posição por %)", () => {
+  it("% do valor atual, com piso MIN_ORDER_BRL e `raw` preservando o pedido", () => {
+    assert.deepEqual(addValueBRL(1000, 10), { raw: 100, value: 100 });
+    assert.deepEqual(addValueBRL(10000, 10), { raw: 1000, value: 1000 });
+    const small = addValueBRL(50, 10); // abaixo do piso: compra o mínimo, mas raw avisa
+    assert.equal(small.raw, 5);
+    assert.equal(small.value, MIN_ORDER_BRL);
+  });
+  it("pct/valor inválido = raw 0, value no piso (nunca negativo)", () => {
+    for (const pct of [0, -10, NaN, null, undefined]) {
+      const v = addValueBRL(1000, pct);
+      assert.equal(v.raw, 0);
+      assert.equal(v.value, MIN_ORDER_BRL);
+    }
+    assert.deepEqual(addValueBRL(null, 10), { raw: 0, value: MIN_ORDER_BRL });
+  });
+});
+
+describe("short (venda a descoberto)", () => {
+  it("abre short: caixa recebe a venda, posição fica negativa, PM = preço efetivo", () => {
+    const s = newState(10000);
+    const r = openShort(s, "X", 1000, 100, { cur: "BRL" });
+    assert.ok(r.ok);
+    assert.ok(s.positions.X.qty < 0);
+    assert.ok(Math.abs(-s.positions.X.qty * 100 - 1000) < 1e-9);
+    assert.ok(Math.abs(s.cash - 11000) < 1e-9);
+    assert.equal(r.trade.short, true);
+  });
+  it("cobre: realizado = (PM − recompra) × qty; posição some; caixa desconta", () => {
+    const s = newState(10000);
+    openShort(s, "X", 1000, 100);
+    const cashAfterOpen = s.cash;
+    const r = coverShortQty(s, "X", -s.positions.X.qty, 90);
+    assert.ok(r.ok);
+    assert.equal(s.positions.X, undefined);
+    assert.ok(Math.abs(r.trade.realizedBRL - 100) < 1e-9); // (100−90)×10
+    assert.ok(Math.abs(s.cash - (cashAfterOpen - 900)) < 1e-9);
+    assert.equal(s.trades.at(-1).short, true);
+    assert.ok(Math.abs(realizedOf(s) - 100) < 1e-9); // realizado soma cobertura
+  });
+  it("cobertura parcial preserva o resto e o PM", () => {
+    const s = newState(10000);
+    openShort(s, "X", 1000, 100);
+    const avg = s.positions.X.avgBRL;
+    coverShortQty(s, "X", 4, 100);
+    assert.ok(Math.abs(s.positions.X.qty + 6) < 1e-9);
+    assert.equal(s.positions.X.avgBRL, avg);
+  });
+  it("valuation marca short como passivo; patrimônio = caixa − dívida", () => {
+    const s = newState(10000);
+    openShort(s, "X", 1000, 100);
+    const v = valuation(s, { X: 100 });
+    assert.equal(v.rows[0].short, true);
+    assert.ok(v.rows[0].valueBRL < 0);
+    assert.ok(Math.abs(v.equity - 10000) < 1e-6); // sem custo: abre e marca no mesmo preço
+    assert.ok(valuation(s, { X: 110 }).equity < v.equity); // preço subiu: short perde
+    assert.ok(valuation(s, { X: 90 }).equity > v.equity); // caiu: short ganha
+    assert.ok(Math.abs(v.committed - Math.abs(s.positions.X.qty) * s.positions.X.avgBRL) < 1e-9);
+    assert.equal(valuation(s, { X: 50 }).committed, v.committed); // a custo: não muda com o preço
+  });
+  it("guardas: não compra com short aberto, não vende short, não cobre sem short", () => {
+    const s = newState(10000);
+    openShort(s, "X", 1000, 100);
+    assert.equal(buyByValue(s, "X", 500, 100).error, "posicao_vendida");
+    assert.equal(sellQty(s, "X", 1, 100).error, "posicao_vendida");
+    assert.equal(coverShortQty(newState(10000), "X", 1, 100).error, "sem_posicao_vendida");
+    assert.equal(coverShortQty(s, "X", -s.positions.X.qty, 100).ok, true);
+    assert.equal(openShort(s, "X", 1000, 100).ok, true); // sem posição, abre de novo
+    buyByValue(s, "Y", 500, 50);
+    assert.equal(openShort(s, "Y", 500, 50).error, "posicao_aberta");
+  });
+  it("taxa entra no PM do short e no realizado", () => {
+    const s = newState(10000);
+    const costs = { feePct: 0.1 };
+    openShort(s, "X", 1000, 100, {}, costs);
+    assert.ok(s.positions.X.avgBRL < 100); // vendeu com custo: recebeu menos por unidade
+    const r = coverShortQty(s, "X", -s.positions.X.qty, 100, {}, costs);
+    assert.ok(r.trade.realizedBRL < 0); // recompra mais caro + custo dos dois lados
   });
 });

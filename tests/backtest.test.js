@@ -51,11 +51,11 @@ describe("backtest", () => {
     assert.equal(costly.costs.spreadPct, 1);
     assert.equal(costly.costs.slippagePct, 0.5);
   });
-  it("tendência de baixa não compra; patrimônio preservado", () => {
+  it("tendência de baixa abre short (não compra) e cobre no fim", () => {
     const r = runBacktest(downtrendBars(), { initialCash: 100000 });
-    assert.equal(r.numBuys, 0, `numBuys=${r.numBuys}`);
-    assert.ok(Math.abs(r.finalEquity - 100000) < 1e-6);
-    assert.equal(r.maxDrawdownPct, 0);
+    assert.ok(!r.trades.some((t) => t.side === "buy" && !t.short), "não abre posição comprada");
+    assert.ok(r.trades.some((t) => t.side === "sell" && t.short), "abre short");
+    assert.ok(r.trades.some((t) => t.side === "buy" && t.short), "cobre");
   });
   it("histórico curto = sem operação, nada inventado", () => {
     const r = runBacktest(uptrendBars(10), { initialCash: 100000 });

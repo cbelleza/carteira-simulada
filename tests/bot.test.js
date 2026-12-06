@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { evaluate, sma, rsi, retPct, volatilityPct, atrPct, reasonBucket, autoOrderBRL, riskOrderBRL, modePreset, BOT_MODES, DEFAULT_BOT_CFG } from "../public/src/bot.js";
+import { evaluate, sma, rsi, retPct, volatilityPct, atrPct, reasonBucket, autoOrderBRL, riskOrderBRL, modePreset, BOT_MODES, DEFAULT_BOT_CFG, regimeOf } from "../public/src/bot.js";
 import { MIN_ORDER_BRL } from "../public/src/portfolio.js";
 
 // Série de tendência de alta com respiros: +0,6 em 6 de 7 barras, −2,4 na 7ª.
@@ -45,6 +45,8 @@ describe("resumo da rodada", () => {
     assert.equal(reasonBucket("sem histórico gratuito"), "Sem histórico");
     assert.equal(reasonBucket("limite de posições do robô"), "Limite de posições");
     assert.equal(reasonBucket("cooldown pós-venda"), "Cooldown");
+    assert.equal(reasonBucket("regime de baixa (repique desligado)"), "Regime de baixa");
+    assert.equal(reasonBucket("repique concluído (MM21/RSI normalizou)"), "Repique em baixa");
     assert.equal(reasonBucket("caixa insuficiente p/ ordem mínima"), "Caixa baixo");
     assert.equal(reasonBucket("sem tendência de alta (MM9 × MM21)"), "Sem sinal de entrada");
     assert.equal(reasonBucket("posição mantida (+1,2%)"), "Posição mantida");
@@ -149,11 +151,32 @@ describe("entrada", () => {
     assert.equal(ev.action, "buy");
     assert.equal(ev.valueBRL, MIN_ORDER_BRL); // 5% de 1000=50, piso MIN_ORDER_BRL=100, teto caixa=1000
   });
+  it("taxa da corretora (feePct) entra no risco: mesma entrada, ordem menor", () => {
+    const a = evaluate({ ...base, closes: uptrend(), priceBRLNow: 105, cfg: { feePct: 0 } });
+    const b = evaluate({ ...base, closes: uptrend(), priceBRLNow: 105, cfg: { feePct: 1 } });
+    assert.equal(a.action, "buy");
+    assert.equal(b.action, "buy");
+    assert.ok(b.valueBRL < a.valueBRL, `sem taxa ${a.valueBRL} vs com taxa ${b.valueBRL}`);
+  });
 
-  it("tendência de baixa = hold", () => {
+  it("tendência de baixa = short (sem repique)", () => {
     const ev = evaluate({ ...base, closes: downtrend(), priceBRLNow: 90 });
-    assert.equal(ev.action, "hold");
-    assert.match(ev.reason, /tendência/);
+    assert.equal(ev.action, "short");
+    assert.match(ev.reason, /tendência de baixa/);
+  });
+
+  it("regime de baixa opera repique: RSI cruza 30 + preço na MM9 compra", () => {
+    const cs = [];
+    for (let i = 0; i < 80; i++) cs.push(200 - i); // 200..121, regime de baixa
+    cs.push(123, 125, 127); // RSI sai de <30 e o preço recupera a MM9
+    assert.equal(regimeOf(cs), "down");
+    assert.ok(rsi(cs.slice(0, -1), 14) < 30 && rsi(cs, 14) >= 30, `rsi=${rsi(cs, 14)}`);
+    const ev = evaluate({ ...base, closes: cs, priceBRLNow: cs[cs.length - 1], cfg: { bounceEnabled: true } });
+    assert.equal(ev.action, "buy", ev.reason);
+    assert.match(ev.reason, /repique/);
+    assert.equal(ev.bounce, true);
+    // repique é opt-in: com o padrão, regime de baixa abre short
+    assert.equal(evaluate({ ...base, closes: cs, priceBRLNow: cs[cs.length - 1] }).action, "short");
   });
 
   it("histórico curto ou sem cotação = hold (nada inventado)", () => {
@@ -163,9 +186,12 @@ describe("entrada", () => {
 
   it("limite de posições e cooldown bloqueiam a compra", () => {
     const now = 1000000000;
-    const over = evaluate({ ...base, closes: uptrend(), priceBRLNow: 120, positionCount: DEFAULT_BOT_CFG.maxPositions, now });
+    const over = evaluate({ ...base, closes: uptrend(), priceBRLNow: 120, positionCount: 20, cfg: { maxPositions: 20 }, now });
     assert.equal(over.action, "hold");
     assert.match(over.reason, /limite de posições/);
+    // padrão automático (0): sem teto fixo; caps de risco/caixa/classe decidem
+    const auto = evaluate({ ...base, closes: uptrend(), priceBRLNow: 120, positionCount: 20, now });
+    assert.equal(auto.action, "buy", auto.reason);
     const cool = evaluate({ ...base, closes: uptrend(), priceBRLNow: 120, lastSellAt: now - 5 * 60000, now });
     assert.equal(cool.action, "hold");
     assert.match(cool.reason, /cooldown/);
@@ -279,10 +305,29 @@ describe("saída", () => {
     assert.ok(ev.valueBRL >= MIN_ORDER_BRL);
     // não soma se já houve parcial (taken) nem se robotTopUp=false
     assert.ok(!/aumentar/.test(evaluate({ ...base, closes: uptrend(), priceBRLNow: 105, position: { ...pos, taken: true }, cashBRL: 50000 }).reason));
+    // top-up só com lucro >= topUpMinPct (3%): +1% não soma
+    const smallGain = evaluate({ ...base, closes: uptrend(), priceBRLNow: 101, position: { qty: 10, avgBRL: 100 }, cashBRL: 50000, equityBRL: 50000, classExposureBRL: 1000 });
+    assert.equal(smallGain.action, "hold", smallGain.reason);
     // NUNCA injeta capital numa posição com prejuízo (pnlPct < 0)
     const losing = evaluate({ ...base, closes: uptrend(), priceBRLNow: 95, position: { qty: 10, avgBRL: 100 }, cashBRL: 50000, equityBRL: 50000, classExposureBRL: 1000 });
     assert.notEqual(losing.action, "buy", losing.reason);
     assert.ok(!/aumentar/.test(losing.reason));
+  });
+  it("posição de repique sai na MM21 e não recebe top-up", () => {
+    const cs = [];
+    for (let i = 0; i < 80; i++) cs.push(200 - i); // 200..121, regime de baixa
+    cs.push(cs[cs.length - 1] + 10); // 131: acima da MM21, ainda abaixo da média longa
+    assert.equal(regimeOf(cs), "down");
+    assert.ok(cs[cs.length - 1] >= sma(cs, 21));
+    const exit = evaluate({ ...base, closes: cs, priceBRLNow: cs[cs.length - 1], position: { qty: 10, avgBRL: 128, bounce: true } });
+    assert.equal(exit.action, "sell");
+    assert.match(exit.reason, /repique concluído/);
+    // virada confirmada + lucro, mas saída de repique não dispara: top-up é proibido em regime de baixa
+    const cs2 = [];
+    for (let i = 0; i < 80; i++) cs2.push(200 - i);
+    cs2.push(123, 125, 127); // RSI cruza 30: seria entrada de repique
+    const held = evaluate({ ...base, closes: cs2, priceBRLNow: 110, position: { qty: 10, avgBRL: 100, bounce: true } });
+    assert.equal(held.action, "hold", held.reason);
   });
   it("robotBudgetPct: total investido não passa de % do patrimônio", () => {
     // equity=100000, caixa=90000 (já investido=10000); pct=50 -> robotRoom=40000; maxClassPct=100 p/ não bater classe
@@ -292,5 +337,38 @@ describe("saída", () => {
     // pct=50 mas já investido=60000 -> robotRoom=-10000->0 -> hold
     const full = evaluate({ ...base, closes: uptrend(), priceBRLNow: 100, positionCount: 1, cashBRL: 40000, equityBRL: 100000, classExposureBRL: 0, cfg: { robotBudgetPct: 50, maxClassPct: 100 } });
     assert.equal(full.action, "hold"); // robotBudgetPct atingido
+  });
+});
+
+describe("short", () => {
+  const downCloses = () => { const cs = []; for (let i = 0; i < 80; i++) cs.push(200 - i); return cs; }; // regime de baixa
+  it("em regime de baixa abre short", () => {
+    const cs = downtrend();
+    const ev = evaluate({ ...base, closes: cs, priceBRLNow: cs[cs.length - 1] });
+    assert.equal(ev.action, "short", ev.reason);
+    assert.match(ev.reason, /tendência de baixa/);
+    assert.ok(ev.valueBRL >= MIN_ORDER_BRL);
+  });
+  it("stop do short dispara quando o preço sobe contra", () => {
+    const ev = evaluate({ ...base, closes: downCloses(), priceBRLNow: 108, position: { qty: 10, avgBRL: 100, short: true } });
+    assert.equal(ev.action, "cover");
+    assert.match(ev.reason, /stop loss/);
+  });
+  it("trailing do short usa o fundo e não devolve acima do PM", () => {
+    const ev = evaluate({ ...base, closes: downCloses(), priceBRLNow: 85, position: { qty: 10, avgBRL: 100, short: true, troughBRL: 80 } });
+    assert.equal(ev.action, "cover");
+    assert.match(ev.reason, /trailing stop/);
+  });
+  it("short cobre quando a tendência vira", () => {
+    const cs = uptrend();
+    const last = cs[cs.length - 1];
+    const ev = evaluate({ ...base, closes: cs, priceBRLNow: last, position: { qty: 10, avgBRL: last, short: true } });
+    assert.equal(ev.action, "cover");
+    assert.match(ev.reason, /tendência virou/);
+  });
+  it("short em lucro soma (top-up) em regime de baixa", () => {
+    const ev = evaluate({ ...base, closes: downtrend(), priceBRLNow: 95, position: { qty: 10, avgBRL: 100, short: true }, cashBRL: 50000, equityBRL: 50000, classExposureBRL: 1000 });
+    assert.equal(ev.action, "short", ev.reason);
+    assert.equal(ev.addTo, true);
   });
 });
