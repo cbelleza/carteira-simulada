@@ -1,13 +1,15 @@
 // Carteira Simulada — Worker: frontend estático (dist/) + API mínima de mercado.
-// Sem D1, sem login: carteira e robô vivem no navegador (localStorage).
+// Sem D1, sem login. Robô localStorage + robô 24/7 simulado em Durable Object.
 // O Worker existe só p/ o que o browser não alcança: busca de símbolos
 // TradingView (/api/tssearch) e cotação/histórico CFD via Yahoo (/api/tsq),
-// mesma divisão do trading-stock. Token Brapi em produção NÃO é servido:
-// sem sessão, qualquer visitante queimaria a cota; no navegador o token é
-// do usuário (campo na tela, guardado local). /env.js devolve {} em prod;
-// em dev quem responde é o plugin do vite.config.js a partir do .dev.vars.
+// mesma divisão do trading-stock. Brapi no navegador é token do usuário; robô
+// 24/7 pode usar secret server `BRAPI_API_TOKEN`, nunca exposto ao browser.
+// /env.js devolve {} em prod; em dev quem responde é o plugin do vite.config.js.
 import { json, err, SEC } from "./srv/http.js";
 import { tssearch, tsq } from "./srv/tvsearch.js";
+import { ScheduledRobot } from "./srv/scheduled-bot.js";
+
+export { ScheduledRobot };
 
 // shortcut: limite por isolate, não global; upgrade: Rate Limiting API/Durable Object se precisar de teto compartilhado.
 const RL = new Map();
@@ -62,6 +64,11 @@ export default {
       const o = req.headers.get("origin");
       if (o && o !== url.origin) return apiErr(req, 403, "origem_nao_permitida");
       if (!o && req.headers.get("cookie")) return apiErr(req, 403, "origem_nao_permitida");
+    }
+    if (p === "/api/server-robot" || p.startsWith("/api/server-robot/")) {
+      const id = env.SERVER_ROBOT.idFromName("global");
+      const response = await env.SERVER_ROBOT.get(id).fetch(req);
+      return withSec(response, req);
     }
     if (!p.startsWith("/api/")) {
       if (M !== "GET" && M !== "HEAD") return apiErr(req, 405, "metodo_nao_permitido");

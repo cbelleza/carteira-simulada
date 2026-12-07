@@ -11,10 +11,10 @@ Responder em português, curto e direto. Projeto irmão do `trading-stock` (mesm
 ## Comandos
 - `./start.sh` (Vite/HMR :5173 + Worker :8788; aceita porta da API; roda `npm run build` se `dist/` não existir, pois o wrangler exige `assets.directory`). **`start.sh` recusa subir com a porta ocupada** (`porta_ocupada`, `ss` com fallback `lsof`), mostrando o dono e a rota do **grupo** — nunca `pkill -f wrangler`, que casa com o Worker de qualquer projeto. **Não remover a guarda.**
 - `npm run dev` (só Vite :5173; `/api` faz proxy p/ :8788 — busca de símbolo/CFD pedem o Worker de pé).
-- `npm run dev:w` (Worker em :8788, sem D1).
+- `npm run dev:w` (Worker em :8788, sem D1; Durable Object server robot + alarmes locais).
 - Botão “Ativar autopiloto (simulado)” e `?auto=1` na URL ligam o robô (opt-in explícito; padrão segue desligado, estado salvo mantém ligado depois).
 - `npm test` (node:test, zero deps — núcleo puro + `providers` herdado) · `npm run check` (syntax de worker|srv|public|tests|scripts) · `npm run smoke` (GET root/sw + hash PWA; `SMOKE_URL` personaliza).
-- Segredo: só `BRAPI_API_TOKEN` opcional em `.dev.vars` (dev, via plugin do Vite, só para Host/Origin loopback). Em produção o Worker **não** serve token (`/env.js` = `{}`): sem login, visitante queimaria a cota. Token do usuário vai no campo da tela, guardado em `cs-tok`.
+- Segredo local: `BRAPI_API_TOKEN` opcional em `.dev.vars`. Browser `/env.js` = `{}`; token do usuário vai no campo da tela `cs-tok`. Robô 24/7 server-side pode usar secret server `BRAPI_API_TOKEN`; nunca serve token ao browser.
 - CI (`.github/workflows/ci.yml`): test+check+build em PR; push em `master` publica **se** `CLOUDFLARE_API_TOKEN` existir, senão só valida (`SKIP_VALIDATE=1`/`SKIP_BUILD=1` p/ não repetir o que o CI acabou de fazer). Deploy exige secret `CLOUDFLARE_API_TOKEN`.
 - Dev: uma escrita por arquivo — cada escrita é um evento HMR e editar `public/index.html` recarrega a página inteira. Agrupar o diff numa passada por arquivo.
 
@@ -24,7 +24,7 @@ Responder em português, curto e direto. Projeto irmão do `trading-stock` (mesm
 - `public/src/discovery.js` (puro): `WATCH_PRESETS`/`universeFor` (carteira recomendada por mercado), `pickUniverse` (filtra por classe; cripto ordenada por valor de mercado e deduplicada por moeda base), `composeWatchlist` (descoberta + posições abertas, que nunca saem do monitor) e `discoverWatchlist` (scanner TV). Recompõe o monitor ao ligar o robô e a cada 5 min.
 - `public/src/providers.js`, `symbols.js`, `registry.js`, `config.js`, `yahoo.js` herdados do `trading-stock` (quotes scanner TV + AwesomeAPI + Binance WS; histórico Binance/Frankfurter/Brapi/Yahoo). Mudança de fonte lá vale aqui — ver invariantes do AGENTS.md de lá antes de trocar fonte.
 - `public/src/chart.js` Lightweight Charts v5 (vendorado), `live.js` WS miniTicker, `store.js` localStorage `cs-*` (estado, watchlist + `cs-watch-auto`, `cs-capital`, `cs-cls`+versão, cfg e log do robô, token). `main.js` = UI + loop do robô + polling 20s.
-- `worker.js` + `srv/` (`http` com CSP fechado, `tvsearch`): só `/api/health`, `/api/tssearch`, `/api/tsq`. Sem D1, sem login.
+- `worker.js` + `srv/` (`http` com CSP fechado, `tvsearch`, `scheduled-bot`): `/api/health`, `/api/tssearch`, `/api/tsq`, `/api/server-robot[/start|/stop]`. Sem D1, sem login. Robô local `localStorage` + robô 24/7 separado em `ScheduledRobot` (Durable Object SQLite, alarm); `runScheduledBotRound` reusa `evaluate`, `orderSells`, `orderBuys`, `portfolio`, `market`, `providers`, `discoverWatchlist`; mesmas regras simuladas, piso 60s; rodada atômica; nenhuma ordem real.
 - `scripts/build.mjs` (hash `cs-v…` + shell do SW), `smoke.mjs`, `backtest.mjs` (backtest simulado sobre histórico, núcleo puro `runBacktest`, zero deps); `tests/` espelha o núcleo puro.
 
 ## Invariantes

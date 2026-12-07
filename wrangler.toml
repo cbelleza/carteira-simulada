@@ -1,5 +1,5 @@
 # Carteira Simulada — Worker serve frontend (dist/) + API mínima de mercado.
-# Sem D1: carteira/robô ficam no navegador. Local: ./start.sh ou npm run dev:w (:8788).
+# Sem D1. Robô local fica no navegador; robô 24/7 opcional fica em Durable Object.
 name = "carteira-simulada"
 main = "worker.js"
 compatibility_date = "2026-09-30"
@@ -11,3 +11,11 @@ port = 8788
 directory = "./dist"
 binding = "ASSETS"
 run_worker_first = ["/*"]
+
+[[durable_objects.bindings]]
+name = "SERVER_ROBOT"
+class_name = "ScheduledRobot"
+
+[[migrations]]
+tag = "v1-server-robot"
+new_sqlite_classes = ["ScheduledRobot"]

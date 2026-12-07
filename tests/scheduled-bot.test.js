@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { newState } from "../public/src/portfolio.js";
+import {
+  ScheduledRobot,
+  newScheduledRobot,
+  runScheduledBotRound,
+  scheduledRobotStatus,
+} from "../srv/scheduled-bot.js";
+
+const NOW = Date.UTC(2026, 11, 7, 15, 0, 0);
+
+test("rodada server-side reusa evaluate + portfolio e registra operação simulada", async () => {
+  const robot = newScheduledRobot();
+  robot.enabled = true;
+  robot.sim = newState(100000);
+  robot.cfg.markets = ["crypto"];
+  robot.market = "crypto";
+  robot.watch = ["BTCUSD"];
+  robot.cls.BTCUSD = "tv:BINANCE:BTCUSDT";
+
+  const result = await runScheduledBotRound(robot, {
+    now: NOW,
+    refreshWatchlistEnabled: false,
+    quoteProvider: async () => ({
+      BTCUSD: { p: 50000, cur: "USD" },
+      USDBRL: { p: 5, cur: "BRL" },
+      EURBRL: { p: 5.5, cur: "BRL" },
+    }),
+    loadHist: async () => Array.from({ length: 30 }, () => ({ c: 100, h: 101, l: 99 })),
+    evaluateFn: () => ({ action: "buy", valueBRL: 1000, reason: "teste", score: 1 }),
+  });
+
+  assert.equal(result.acts, 1);
+  assert.ok(robot.sim.cash < 100000);
+  assert.ok(robot.sim.positions.BTCUSD.qty > 0);
+  const trade = robot.sim.trades.at(-1);
+  assert.equal(trade.origin, "bot");
+  assert.equal(trade.sym, "BTCUSD");
+  assert.equal(trade.side, "buy");
+  assert.match(robot.botLog.at(-1).detail, /teste/);
+  assert.equal(scheduledRobotStatus(robot).simulatedOnly, true);
+  assert.doesNotMatch(JSON.stringify(scheduledRobotStatus(robot)), /BRAPI|TOKEN|tok/);
+});
+
+test("rodada sem cotação fresca não opera", async () => {
+  const robot = newScheduledRobot();
+  robot.watch = ["BTCUSD"];
+  robot.cls.BTCUSD = "tv:BINANCE:BTCUSDT";
+  robot.cfg.markets = ["crypto"];
+  const result = await runScheduledBotRound(robot, {
+    now: NOW,
+    refreshWatchlistEnabled: false,
+    quoteProvider: async () => ({}),
+    loadHist: async () => { throw new Error("não deve precisar histórico"); },
+  });
+  assert.equal(result.acts, 0);
+  assert.equal(robot.sim.trades.length, 0);
+});
+
+test("Durable Object agenda alarme, persiste estado e para sem guardar token", async () => {
+  let stored = null;
+  let alarmAt = null;
+  const storage = {
+    get: async () => stored,
+    put: async (_key, value) => { stored = value; },
+    setAlarm: async (at) => { alarmAt = at; },
+    deleteAlarm: async () => { alarmAt = null; },
+  };
+  const robot = new ScheduledRobot({ storage }, { BRAPI_API_TOKEN: "segredo-teste" });
+
+  const start = await robot.fetch(new Request("https://x/api/server-robot/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cfg: { intervalSec: 15 }, watch: ["BTCUSDT"], cls: { BTCUSD: "tv:BINANCE:BTCUSDT" }, market: "crypto" }),
+  }));
+  assert.equal(start.status, 200);
+  assert.equal(stored.enabled, true);
+  assert.equal(stored.cfg.intervalSec, 60); // piso server-side
+  assert.ok(alarmAt > Date.now());
+  assert.equal(stored.tok, "");
+  assert.doesNotMatch(JSON.stringify(stored), /segredo-teste/);
+
+  const stop = await robot.fetch(new Request("https://x/api/server-robot/stop", { method: "POST" }));
+  assert.equal(stop.status, 200);
+  assert.equal(stored.enabled, false);
+  assert.equal(alarmAt, null);
+});

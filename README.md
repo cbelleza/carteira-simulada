@@ -1,6 +1,6 @@
 # Carteira Simulada — monitor, compra/venda fictícia e robô por regras
 
-Paper trading no navegador: acompanhe cripto, B3 e EUA ao vivo (fontes gratuitas do `trading-stock`), opere com **saldo fictício de R$ 100.000** e deixe um robô simulado comprar/vender sozinho pelas regras abaixo. Tudo fica em `localStorage` — sem login, sem D1, sem ordem real, sem chave de corretora. Conteúdo educacional, sem recomendação de investimento e sem garantia de lucro. Para operar outro ativo, clique na linha do monitor ou escolha no seletor **Ativo** do painel Operar.
+Paper trading no navegador: acompanhe cripto, B3 e EUA ao vivo (fontes gratuitas do `trading-stock`), opere com **saldo fictício de R$ 100.000** e deixe um robô simulado comprar/vender sozinho pelas regras abaixo. Robô local fica em `localStorage`; robô 24/7 opcional no servidor tem estado separado. Sem login, sem D1, sem ordem real, sem chave de corretora. Conteúdo educacional, sem recomendação de investimento e sem garantia de lucro. Para operar outro ativo, clique na linha do monitor ou escolha no seletor **Ativo** do painel Operar.
 
 ## Executar
 
@@ -67,6 +67,19 @@ O **score** da coluna “Sinal do robô” ranqueia a oportunidade: espalhamento
 
 Estratégia de tendência/momentum simples: ela apanha em mercado lateral e em reversões bruscas. O objetivo do simulador é medir exatamente isso antes de qualquer integração real.
 
+### Rodar 24/7 no servidor (simulado)
+
+Botão **Rodar 24/7 no servidor (simulado)** inicia uma instância **global separada** no `ScheduledRobot` (Cloudflare Durable Object). Continua sem browser e sem ordem real; não lê nem altera a carteira `localStorage`; primeira conta server-side começa em **R$ 100.000**. Config, mercado, watchlist inicial e `cls` são copiados ao iniciar; depois o servidor recompõe watchlist a cada 5 min. Pare com **Parar robô no servidor**. A conta é compartilhada porque não há login.
+
+Mesma `evaluate()`, `orderSells`/`orderBuys`, `portfolio`, regras de pregão, cotação fresca, histórico, stop/alvo, short, top-up, caps, custos e watchlist. **Piso server-side: rodada a cada 60s** (o robô local permite 15s); agendamento Cloudflare + alarmes Durable Object, não GitHub. Estado persiste em Durable Object; uma rodada é aplicada só se toda ela termina. Resultado `totalPnl`, `realized`, `unrealized`, `equity`, `initialCash`, `runs`, operações e `lastError`; `priced=false` = marcação incompleta.
+
+API:
+- `GET /api/server-robot` → status;
+- `POST /api/server-robot/start` → `{cfg, market, watch, cls, intervalSec}`;
+- `POST /api/server-robot/stop`.
+
+Requisitos Cloudflare: **Durable Objects SQLite** + permissão deploy. CFD server-side é **best effort**; histórico/cotação CFD server-side não está garantido. Fontes externas gratuitas, disponibilidade, rate-limit e taxas da Cloudflare podem impedir rodadas; não é backtest retroativo nem promessa de lucro. Fontes Brapi: secret server `BRAPI_API_TOKEN`, nunca enviado ao browser.
+
 ### Custos simulados (spread + slippage + taxa)
 
 Compra e venda do robô aplicam custo realista **por lado** (`spreadPct` metade do spread + `slippagePct` + `feePct`, padrão 0,1% + 0,1% + 0,1%): compra paga preço efetivo maior (qty menor), venda recebe menor (realizado e P&L refletem), e a marcação de `valuation` vira valor de **liquidação**. A taxa de 0,1% é a da Binance spot no nível comum (0,075% com desconto BNB). Custo zero = mercado perfeito (compatível). No núcleo: `buyByValue`/`sellQty`/`valuation` aceitam `costs`. Não inclui dividendos ou impostos — e nada é promessa de lucro.
@@ -92,7 +105,7 @@ Fora de escopo agora, por desenho: `bot.js:evaluate()` devolve a **decisão pura
 | Histórico B3 | Brapi (parcial sem token; EUA/BDR/IBOV só com token gratuito) | — | ~15 min |
 | Busca de símbolo e CFD (Brent/WTI/gás) | Worker (`/api/tssearch`, `/api/tsq` via Yahoo) | — | — |
 
-Token Brapi gratuito (opcional, [brapi.dev](https://brapi.dev)): cole no campo “Token Brapi” no topo — fica só neste navegador. Sem ele, cotação vem igual; o gráfico de EUA/BDR/IBOV (e de várias B3 puras desde 10/2026) mostra o aviso em vez de falhar. Em dev, `BRAPI_API_TOKEN` no `.dev.vars` também vale (plugin do Vite); em produção o Worker não serve token para visitante.
+Token Brapi gratuito (opcional, [brapi.dev](https://brapi.dev)): cole no campo “Token Brapi” no topo — fica só neste navegador. Sem ele, cotação vem igual; o gráfico de EUA/BDR/IBOV (e de várias B3 puras desde 10/2026) mostra o aviso em vez de falhar. Em dev, `BRAPI_API_TOKEN` no `.dev.vars` também vale (plugin do Vite); em produção o Worker não serve token para visitante. Robô 24/7 server-side pode usar secret server `BRAPI_API_TOKEN`.
 
 ## Estrutura
 
@@ -131,4 +144,4 @@ O CI valida em Pull Requests e publica em pushes para `master` quando `CLOUDFLAR
 - Histórico gratuito limita ranges longos (Brapi free: teto ~3M em vários casos, avisado no gráfico).
 - Sem token Brapi, gráfico de EUA/BDR/IBOV não carrega (cotação sim).
 - Robô usa barras do histórico (1D no 3M p/ B3/Binance 1d) — decisão por rodada, não tick a tick.
-- Dados e símbolos ficam no navegador: trocar de aparelho/navegador zera a simulação (sem sync no v1, de propósito).
+- Robô local: dados e símbolos ficam no navegador; trocar de aparelho/browser não sincroniza. Robô 24/7 server-side tem estado próprio no Cloudflare, não sincroniza com `localStorage`.

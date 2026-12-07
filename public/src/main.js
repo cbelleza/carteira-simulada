@@ -1004,6 +1004,61 @@ $("btn-autopilot").addEventListener("click", async () => {
   st.nextBotAt = Date.now();
   botRun(false);
 });
+
+async function serverRobotRequest(action = "status", body = {}) {
+  const response = await fetch(action === "status" ? "/api/server-robot" : `/api/server-robot/${action}`, {
+    method: action === "status" ? "GET" : "POST",
+    headers: action === "status" ? {} : { "Content-Type": "application/json" },
+    body: action === "status" ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  return data;
+}
+
+async function renderServerRobot() {
+  const button = $("btn-server-autopilot");
+  const output = $("server-bot-status");
+  if (!button || !output) return null;
+  try {
+    const server = await serverRobotRequest();
+    button.setAttribute("aria-pressed", String(server.enabled));
+    button.textContent = server.enabled ? "Parar robô no servidor" : "Rodar 24/7 no servidor (simulado)";
+    const parts = [
+      server.enabled ? "Rodando" : "Parado",
+      `P&L ${fmtBRL(server.totalPnl || 0)}`,
+      `equity ${fmtBRL(server.equity || 0)}`,
+      `${server.runs || 0} rodadas`,
+      `a cada ${server.intervalSec || 60}s`,
+    ];
+    if (!server.priced && Object.keys(server.positions || {}).length) parts.push("cotação parcial");
+    if (server.lastError) parts.push(`erro: ${server.lastError}`);
+    output.textContent = `Servidor: ${parts.join(" · ")}. Estado separado; nada de ordem real.`;
+    return server;
+  } catch (error) {
+    output.textContent = `Servidor indisponível: ${error instanceof Error ? error.message : String(error)}`;
+    return null;
+  }
+}
+
+$("btn-server-autopilot").addEventListener("click", async () => {
+  const current = await serverRobotRequest().catch(() => null);
+  if (current?.enabled) {
+    await serverRobotRequest("stop").catch(() => {});
+  } else {
+    const cfg = readCfg();
+    await serverRobotRequest("start", {
+      cfg: { ...cfg, intervalSec: Math.max(60, Number(cfg.intervalSec) || 60) },
+      market: $("cfg-market").value,
+      watch,
+      cls: st.cls,
+    }).catch((error) => {
+      $("server-bot-status").textContent = `Servidor indisponível: ${error instanceof Error ? error.message : String(error)}`;
+    });
+  }
+  await renderServerRobot();
+});
+
 setInterval(async () => {
   if (!botCfg.enabled || document.hidden) return;
   if (await refreshWatchlist()) {
@@ -1031,8 +1086,12 @@ setInterval(() => { if (!document.hidden) refreshQuotes(); }, 20000);
 setInterval(() => {
   if (botCfg.enabled && Date.now() >= st.nextBotAt) botRun(false);
 }, 1000);
+setInterval(() => renderServerRobot(), 15000);
+renderServerRobot();
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refreshQuotes();
+  if (document.visibilityState !== "visible") return;
+  refreshQuotes();
+  renderServerRobot();
 });
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
