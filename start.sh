@@ -33,6 +33,8 @@ fi
 # wrangler é devDependency (binário local, sem `npx @latest` baixando a cada
 # boot); sem node_modules ele instala a versão mais recente antes de subir.
 [ -x node_modules/.bin/wrangler ] || npm update --no-package-lock
+# wrangler dev exige assets.directory (dist/) mesmo em dev; clone novo não tem dist/.
+[ -f dist/index.html ] || npm run build
 # Worker com grupo próprio (setsid): o trap mata o GRUPO — `kill`/`pkill` no PID
 # pegava o wrangler e o workerd ignorava o TERM, segurando a porta e obrigando
 # dois Ctrl+C. Aqui um basta: TERM, 1s, KILL no grupo.
@@ -53,7 +55,7 @@ ready=
 # limite e falhava em boot lento, subindo o Vite com a API fora (ECONNREFUSED).
 for _ in $(seq 1 120); do
   if [ -n "$SAIR" ]; then exit 130; fi # Ctrl+C no meio da espera: sai, sem subir o Vite
-  if curl -s -o /dev/null "http://127.0.0.1:$WORKER_PORT/api/health"; then
+  if curl -fsS -o /dev/null "http://127.0.0.1:$WORKER_PORT/api/health"; then
     ready=1
     break
   fi

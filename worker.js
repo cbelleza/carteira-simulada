@@ -9,6 +9,7 @@
 import { json, err, SEC } from "./srv/http.js";
 import { tssearch, tsq } from "./srv/tvsearch.js";
 
+// shortcut: limite por isolate, não global; upgrade: Rate Limiting API/Durable Object se precisar de teto compartilhado.
 const RL = new Map();
 function rateLimited(ip) {
   const now = Date.now(), WIN = 60000, MAX = 120;
@@ -33,9 +34,14 @@ function withSec(res, req) {
   for (const k of Object.keys(SEC)) if (!h.has(k)) h.set(k, SEC[k]);
   const u = req && new URL(req.url);
   if ((h.get("content-type") || "").startsWith("text/html")) h.set("cache-control", "no-store");
-  else if (u && !u.pathname.startsWith("/api/") && u.searchParams.has("v")) h.set("cache-control", "public,max-age=31536000,immutable");
+  else if (res.ok && u && !u.pathname.startsWith("/api/") && u.searchParams.has("v")) h.set("cache-control", "public,max-age=31536000,immutable");
   return new Response(res.body, { status: res.status, headers: h });
 }
+const apiErr = (req, status, code) => {
+  const res = withSec(err(status, code), req);
+  if (status === 429) res.headers.set("retry-after", "60");
+  return res;
+};
 
 async function staticServe(req, env) {
   let res = await env.ASSETS.fetch(req);
@@ -51,14 +57,14 @@ export default {
     const url = new URL(req.url);
     const p = url.pathname;
     const M = req.method;
-    if (p.startsWith("/api/") && rateLimited(req.headers.get("cf-connecting-ip") || "local")) return err(429, "muitas_requisicoes");
+    if (p.startsWith("/api/") && rateLimited(req.headers.get("cf-connecting-ip") || "local")) return apiErr(req, 429, "muitas_requisicoes");
     if (M !== "GET" && M !== "HEAD") {
       const o = req.headers.get("origin");
-      if (o && o !== url.origin) return err(403, "origem_nao_permitida");
-      if (!o && req.headers.get("cookie")) return err(403, "origem_nao_permitida");
+      if (o && o !== url.origin) return apiErr(req, 403, "origem_nao_permitida");
+      if (!o && req.headers.get("cookie")) return apiErr(req, 403, "origem_nao_permitida");
     }
     if (!p.startsWith("/api/")) {
-      if (M !== "GET" && M !== "HEAD") return err(405, "metodo_nao_permitido");
+      if (M !== "GET" && M !== "HEAD") return apiErr(req, 405, "metodo_nao_permitido");
       if (p === "/env.js") {
         return new Response("window.__ENV={};", {
           headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" },
@@ -68,11 +74,11 @@ export default {
     }
     try {
       const hit = match(M, p);
-      if (!hit) return err(404, "rota_nao_encontrada");
+      if (!hit) return apiErr(req, 404, "rota_nao_encontrada");
       return withSec(await hit(req, env, url), req);
     } catch (e) {
       console.error("api 500", M, p, e instanceof Error ? e.message : String(e));
-      return withSec(new Response(JSON.stringify({ error: "erro_interno" }), { status: 500 }), req);
+      return apiErr(req, 500, "erro_interno");
     }
   },
 };

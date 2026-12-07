@@ -13,11 +13,12 @@ export function normalizeMarkets(v) {
 }
 // O painel expõe uma escolha só; config legada com mistura volta para "all".
 export function marketsForChoice(choice) {
+  if (choice === "none") return []; // nenhuma entrada nova (posições abertas seguem sendo avaliadas)
   return choice === "all" || !MARKET_KINDS.includes(choice) ? [...MARKET_KINDS] : [choice];
 }
 export function choiceForMarkets(v) {
   const list = normalizeMarkets(v);
-  return list.length === 1 ? list[0] : "all";
+  return list.length === 0 ? "none" : list.length === 1 ? list[0] : "all";
 }
 
 // Classe do ativo: o mapa autoritativo do registry manda; símbolo digitado cai

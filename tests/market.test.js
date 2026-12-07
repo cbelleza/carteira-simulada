@@ -30,6 +30,10 @@ describe("filtro de mercados", () => {
     assert.deepEqual(marketsForChoice("crypto"), ["crypto"]);
     assert.equal(choiceForMarkets(["b3"]), "b3");
     assert.equal(choiceForMarkets(["crypto", "b3"]), "all");
+    assert.deepEqual(marketsForChoice("none"), []);
+    assert.deepEqual(marketsForChoice("cfd"), ["cfd"]);
+    assert.equal(choiceForMarkets([]), "none");
+    assert.equal(choiceForMarkets(["cfd"]), "cfd");
   });
 });
 

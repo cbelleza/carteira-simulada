@@ -136,6 +136,7 @@
           </label>
           <label>Stop loss (%)<input id="cfg-stop" type="number" min="1" max="50" step="0.5"></label>
           <label>Alvo (%)<input id="cfg-take" type="number" min="1" max="100" step="0.5"></label>
+          <label class="cfg-check" title="Se desligado, em regime de baixa não abre short. Short já aberto pode ser coberto."><input id="cfg-short" type="checkbox"> Permitir short</label>
           <label title="Quanto do patrimônio o robô pode ter investido no total (não só caixa). Ajustável mesmo com o robô rodando.">Alocação robô %<input id="cfg-robot-budget" type="number" min="1" max="1000" step="5"></label>
           <label>Cooldown (min)<input id="cfg-cooldown" type="number" min="0" step="5"></label>
           <label>Rodada (seg)<input id="cfg-interval" type="number" min="15" step="5"></label>
@@ -147,9 +148,18 @@
             <option value="crypto">Cripto 24h</option>
             <option value="b3">B3</option>
             <option value="us">EUA</option>
+            <option value="cfd">Ouro/CFD</option>
+            <option value="none">Nenhum (sem entradas novas)</option>
           </select>
         </label>
         <p id="market-hint" class="muted small"></p>
+        <h3>Diagnóstico por ativo</h3>
+        <div class="tblwrap">
+          <table class="tbl scan-table">
+            <thead><tr><th>Ativo</th><th>Regime</th><th class="num">MM9/21</th><th class="num">Ret20</th><th class="num">RSI</th><th class="num">Vol</th><th>Motivo</th><th>Bloqueio</th></tr></thead>
+            <tbody id="scan-body"><tr><td colspan="8" class="muted">Rode “Analisar” ou ligue o robô.</td></tr></tbody>
+          </table>
+        </div>
         <h3>Melhores sinais agora</h3>
         <ol id="opp-list" class="opp-list"><li class="muted">Ative o autopiloto para ver os sinais.</li></ol>
         <h3>Registro do robô</h3>

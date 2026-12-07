@@ -8,13 +8,13 @@ import { connectMiniTicker } from "./live.js";
 import { buyByValue, sellQty, valuation, priceBRL, currencyOf, newState, MIN_ORDER_BRL, addValueBRL, openShort, coverShortQty } from "./portfolio.js";
 import { evaluate, reasonBucket, modePreset, BOT_MODES, DEFAULT_BOT_CFG, orderBuys, orderSells } from "./bot.js";
 import { sessionStatus, marketOf, normalizeMarkets, marketsForChoice, choiceForMarkets, MARKET_LABELS } from "./market.js";
-import { loadState, saveState, loadWatch, loadWatchAuto, saveWatch, loadCls, saveCls, loadBotCfg, saveBotCfg, loadBotLog, saveBotLog, loadTok, saveTok, loadCapital, saveCapital } from "./store.js";
+import { loadState, saveState, loadWatch, loadWatchAuto, saveWatch, loadCls, saveCls, loadBotCfg, saveBotCfg, safeBotConfig, loadBotLog, saveBotLog, loadTok, saveTok, loadCapital, saveCapital } from "./store.js";
 import { discoverWatchlist, composeWatchlist, WATCH_PRESETS, universeFor } from "./discovery.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const timeStr = (t) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const dateTimeStr = (t) => new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const timeStr = (t) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "America/Sao_Paulo" });
+const dateTimeStr = (t) => new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 const fmtBRL = (v, d = 2) => (v == null || Number.isNaN(v) ? "—" : "R$ " + fmt(v, d));
 const signedBRL = (v) => (v == null ? "—" : (v > 0 ? "+R$ " : v < 0 ? "-R$ " : "R$ ") + fmt(Math.abs(v), 2));
 const fmtQty = (v) => (v == null ? "—" : fmt(v, v >= 100 ? 2 : v >= 1 ? 4 : 6));
@@ -40,6 +40,7 @@ let sim = loadState();
 let watch = loadWatch();
 let botCfg = loadBotCfg();
 let botLog = loadBotLog();
+const simCosts = () => ({ spreadPct: botCfg.spreadPct ?? 0, slippagePct: botCfg.slippagePct ?? 0, feePct: botCfg.feePct ?? 0 });
 // Robô desligado + carteira montada automaticamente = monitor limpo (só posições abertas).
 // Lista adicionada à mão não é apagada ao recarregar.
 if (!botCfg.enabled && loadWatchAuto()) {
@@ -61,6 +62,7 @@ const st = {
   lastEvals: {},
   tickAt: {},
   tickDir: {},
+  dayBase: {},
   spark: {},
   val: null,
   nextBotAt: botCfg.enabled ? Date.now() + 2000 : Infinity,
@@ -118,6 +120,10 @@ async function fetchQuotes(force = false) {
     let ok = 0;
     for (const s of syms) {
       if (qs[s]?.p > 0) {
+        if (Number.isFinite(qs[s].v)) {
+          const base = qs[s].p - qs[s].v; // scanner TV: change_abs + close -> base da variação (tem prioridade sobre open Binance)
+          if (base > 0) st.dayBase[s] = base;
+        }
         const prev = st.quotes[s]?.p;
         if (prev > 0 && qs[s].p !== prev) {
           st.tickAt[s] = Date.now();
@@ -156,16 +162,17 @@ function wsConnect() {
   const byBn = new Map(syms.map((s) => [st.cls[s].slice(11), s])); // tv:BINANCE:BTCUSDT -> BTCUSDT
   wsClose = connectMiniTicker(
     [...byBn.keys()],
-    ({ symbol, price }) => {
+    ({ symbol, price, open }) => {
       const s = byBn.get(symbol);
       if (!s || !(price > 0)) return;
       const prev = st.quotes[s] || {};
       if (prev.p > 0 && price !== prev.p) { st.tickAt[s] = Date.now(); st.tickDir[s] = price > prev.p ? 1 : -1; }
-      // WS só traz preço: recalcula variação vs base (prevClose do scanner), como o trading-stock.
-      // Sem isto `q.v` fica velho -> base=price-q.v muda a cada tick -> spark reseta e não acumula.
-      const prevClose = prev.p > 0 && Number.isFinite(prev.v) ? prev.p - prev.v : null;
-      const v = prevClose != null ? price - prevClose : (Number.isFinite(prev.v) ? prev.v : 0);
-      const pc = prevClose ? (v / prevClose) * 100 : (Number.isFinite(prev.pc) ? prev.pc : 0);
+      // WS traz preço + abertura: recalcula variação vs base diária, como o trading-stock.
+      // `dayBase` separado evita base=price-q.v derivar tick a tick; `v`/`pc` não viram movimento só entre ticks.
+      let base = st.dayBase[s];
+      if (!(base > 0) && Number.isFinite(open) && open > 0) base = st.dayBase[s] = open;
+      const v = base > 0 ? price - base : (Number.isFinite(prev.v) ? prev.v : 0);
+      const pc = base > 0 ? (v / base) * 100 : (Number.isFinite(prev.pc) ? prev.pc : 0);
       st.quotes[s] = { ...prev, p: price, v, pc, cur: prev.cur || (s.endsWith("BRL") ? "BRL" : "USD") };
       st.quoteTs[s] = Date.now();
       pushSpark(s, st.quotes[s]);
@@ -204,7 +211,7 @@ function selectionInside(el) {
 }
 function renderAll() {
   const prices = pricesBRL();
-  const val = valuation(sim, prices);
+  const val = valuation(sim, prices, simCosts());
   st.val = val;
   $("watch-count").textContent = `${watch.length} ativo${watch.length === 1 ? "" : "s"}`;
   $("watch-empty").hidden = watch.length > 0;
@@ -283,6 +290,7 @@ function renderAll() {
 
   renderTradePicker();
   renderTradePanel(prices);
+  renderScan();
   renderOpp();
 }
 
@@ -304,6 +312,30 @@ function renderTradePanel(prices = pricesBRL()) {
   const shortPos = sim.positions[s]?.qty < 0;
   $("btn-buy").disabled = !canTrade || shortPos; // short fecha pelo botão Cobrir em Posições
   $("btn-sell").disabled = !canTrade || !sim.positions[s] || shortPos;
+}
+
+function renderScan() {
+  const body = $("scan-body");
+  if (!body) return;
+  const diag = (v, d = 1) => (v == null || !Number.isFinite(v) ? "—" : F(v, d));
+  if (!watch.length) { body.innerHTML = `<tr><td colspan="8" class="muted">Monitor vazio.</td></tr>`; return; }
+  body.innerHTML = watch.map((sym) => {
+    const ev = st.lastEvals[sym] || {};
+    const i = ev.indicators || {};
+    const regime = i.regime === "up" ? "alta" : i.regime === "down" ? "baixa" : "—";
+    const reason = esc(ev.reason || "sem rodada ainda");
+    const blocked = esc(ev.blocked || "");
+    return `<tr>
+      <td><strong>${esc(sym)}</strong></td>
+      <td>${regime}</td>
+      <td class="num">${diag(i.smaFast, 4)} / ${diag(i.smaSlow, 4)}</td>
+      <td class="num">${diag(i.ret20, 1)}</td>
+      <td class="num">${diag(i.rsi, 0)}</td>
+      <td class="num">${diag(i.vol, 1)}</td>
+      <td>${reason}</td>
+      <td class="${blocked ? "dn" : "muted"}">${blocked || "—"}</td>
+    </tr>`;
+  }).join("");
 }
 
 function renderOpp() {
@@ -400,7 +432,7 @@ function execBuy() {
   }
   const value = parseNum($("buy-value").value);
   if (value < MIN_ORDER_BRL) return tradeMsg(ERR_MSG.valor_minimo, true);
-  const r = buyByValue(sim, s, value, pb, { cur: currencyOf(s, q), at: Date.now() });
+  const r = buyByValue(sim, s, value, pb, { cur: currencyOf(s, q), at: Date.now() }, simCosts());
   if (!r.ok) return tradeMsg(ERR_MSG[r.error] || r.error, true);
   saveState(sim);
   renderAll();
@@ -416,7 +448,7 @@ function sellAll(sym) {
   }
   const pos = sim.positions[s];
   if (!pos || !(pos.qty > 0)) return tradeMsg("Sem posição para vender.", true);
-  const r = sellQty(sim, s, pos.qty, pb, { cur: currencyOf(s, q), at: Date.now() });
+  const r = sellQty(sim, s, pos.qty, pb, { cur: currencyOf(s, q), at: Date.now() }, simCosts());
   if (!r.ok) return tradeMsg(ERR_MSG[r.error] || r.error, true);
   saveState(sim);
   renderAll();
@@ -432,7 +464,7 @@ function coverAll(sym) {
   }
   const pos = sim.positions[s];
   if (!pos || pos.qty >= 0) return tradeMsg("Sem posição vendida para cobrir.", true);
-  const r = coverShortQty(sim, s, -pos.qty, pb, { cur: currencyOf(s, q), at: Date.now() });
+  const r = coverShortQty(sim, s, -pos.qty, pb, { cur: currencyOf(s, q), at: Date.now() }, simCosts());
   if (!r.ok) return tradeMsg(ERR_MSG[r.error] || r.error, true);
   saveState(sim);
   renderAll();
@@ -445,7 +477,7 @@ function execSell() {
     const sess = sessionStatus(s, st.cls[s]);
     return tradeMsg(sess.open ? "Sem cotação válida (ou antiga demais) — aguarde a próxima consulta." : `Mercado fechado (${sess.label}) — ${sess.detail}.`, true);
   }
-  const r = sellQty(sim, s, parseNum($("sell-qty").value), pb, { cur: currencyOf(s, q), at: Date.now() });
+  const r = sellQty(sim, s, parseNum($("sell-qty").value), pb, { cur: currencyOf(s, q), at: Date.now() }, simCosts());
   if (!r.ok) return tradeMsg(ERR_MSG[r.error] || r.error, true);
   saveState(sim);
   renderAll();
@@ -464,6 +496,7 @@ function readCfg() {
     mode: BOT_MODES.includes($("cfg-mode").value) ? $("cfg-mode").value : DEFAULT_BOT_CFG.mode,
     stopPct: num("cfg-stop", DEFAULT_BOT_CFG.stopPct, 1, 50),
     takePct: num("cfg-take", DEFAULT_BOT_CFG.takePct, 1, 100),
+    shortEnabled: !!$("cfg-short").checked,
 
     cooldownMin: num("cfg-cooldown", DEFAULT_BOT_CFG.cooldownMin, 0, 10080),
     intervalSec: Math.round(num("cfg-interval", DEFAULT_BOT_CFG.intervalSec, 15, 3600)),
@@ -487,11 +520,12 @@ function fillCfg() {
   $("cfg-mode").value = botCfg.mode;
   $("cfg-stop").value = botCfg.stopPct;
   $("cfg-take").value = botCfg.takePct;
+  $("cfg-short").checked = botCfg.shortEnabled !== false;
   $("cfg-cooldown").value = botCfg.cooldownMin;
   $("cfg-interval").value = botCfg.intervalSec;
   $("cfg-vol").value = botCfg.maxVolPct;
   $("cfg-robot-budget").value = botCfg.robotBudgetPct ?? DEFAULT_BOT_CFG.robotBudgetPct;
-  $("cfg-market").value = ["all", "crypto", "b3", "us"].includes(choiceForMarkets(botCfg.markets)) ? choiceForMarkets(botCfg.markets) : "all";
+  $("cfg-market").value = choiceForMarkets(botCfg.markets);
   $("bot-status").textContent = botCfg.enabled ? "Autopiloto ligado — rodadas automáticas ativas." : "Autopiloto desligado — nenhuma ordem nova.";
   paintMarkets();
   paintAutopilot();
@@ -515,7 +549,7 @@ async function botRun(manual = false) {
     let acts = 0;
     const tally = {};
     const bump = (k) => { tally[k] = (tally[k] || 0) + 1; };
-    const costs = { spreadPct: cfg.spreadPct ?? 0, slippagePct: cfg.slippagePct ?? 0, feePct: cfg.feePct ?? 0 }; // custo simulado por lado
+    const costs = simCosts(); // custo simulado por lado
     const marketOfSym = (sym) => marketOf(sym, st.cls[sym]);
     // long e short na mesma classe ao mesmo tempo = custo dobrado e exposição cruzada; só um lado.
     const hasOppositeSide = (cls, side) => Object.entries(sim.positions).some(([s, p]) => marketOfSym(s) === cls && Math.sign(p.qty) === -side);
@@ -623,18 +657,19 @@ async function botRun(manual = false) {
     // passo 2b: entradas ranqueadas por força do score, mas posições NOVAS antes de top-ups
     // (senão o ativo de maior score consome o cap da classe e as outras oportunidades ficam sem espaço)
     for (const { sym, ev, pb, q, market } of orderBuys(buys)) {
-      if (!sim.positions[sym] && cfg.maxPositions > 0 && Object.keys(sim.positions).length >= cfg.maxPositions) { bump("Limite de posições"); break; } // 0 = caps decidem
-      if (!sim.positions[sym] && hasOppositeSide(market, ev.action === "short" ? -1 : 1)) { bump("Lado oposto na classe"); continue; }
+      if (!sim.positions[sym] && cfg.maxPositions > 0 && Object.keys(sim.positions).length >= cfg.maxPositions) { ev.blocked = "Limite de posições"; bump("Limite de posições"); continue; } // 0 = caps decidem; não bloqueia top-ups
+      if (!sim.positions[sym] && hasOppositeSide(market, ev.action === "short" ? -1 : 1)) { ev.blocked = "Lado oposto na classe"; bump("Lado oposto na classe"); continue; }
       const room = Math.min(sim.cash, classRoom(market), robotRoom()); // cap classe + total robô + caixa
       const value = Math.min(ev.valueBRL, room);
-      if (!(value >= MIN_ORDER_BRL)) { bump("Caixa baixo"); continue; }
+      if (!(value >= MIN_ORDER_BRL)) { ev.blocked = "Caixa baixo"; bump("Caixa baixo"); continue; }
       if (ev.action === "short") {
+        if (!cfg.shortEnabled) { ev.blocked = "Short desativado"; bump("Short desativado"); continue; }
         const r = openShort(sim, sym, value, pb, { cur: currencyOf(sym, q), origin: "bot", reason: ev.reason, at: Date.now() }, costs);
         if (r.ok) {
           acts++;
           bump("Shorts");
           logBot({ t: Date.now(), sym, action: "short", detail: `${fmtBRL(r.trade.valueBRL)} · ${ev.reason}` });
-        } else bump(`Falha short: ${r.error}`); // diagnóstico: ação gerada mas execução recusada
+        } else { ev.blocked = `Falha short: ${r.error}`; bump(`Falha short: ${r.error}`); } // diagnóstico: ação gerada mas execução recusada
         continue;
       }
       const r = buyByValue(sim, sym, value, pb, { cur: currencyOf(sym, q), origin: "bot", reason: ev.reason, at: Date.now() }, costs);
@@ -643,7 +678,7 @@ async function botRun(manual = false) {
         acts++;
         bump("Compras");
         logBot({ t: Date.now(), sym, action: "buy", detail: `${fmtBRL(r.trade.valueBRL)} · ${ev.reason}` });
-      } else bump(`Falha compra: ${r.error}`); // diagnóstico: ação gerada mas execução recusada
+      } else { ev.blocked = `Falha compra: ${r.error}`; bump(`Falha compra: ${r.error}`); } // diagnóstico: ação gerada mas execução recusada
     }
     saveState(sim);
     renderAll();
@@ -740,7 +775,7 @@ function addTo(sym, pct = 10) {
   if (!v.ok) { tradeMsg(`Aumentar bloqueado: ${v.blocks.join("; ")}.`, true); return false; }
   const value = v.value; // % da posição atual, piso MIN_ORDER_BRL
   if (value > sim.cash + 1e-9) { tradeMsg(ERR_MSG.saldo_insuficiente || "saldo_insuficiente", true); return false; }
-  const r = buyByValue(sim, s, Math.min(value, sim.cash), pb, { cur: currencyOf(s, q), at: Date.now() });
+  const r = buyByValue(sim, s, Math.min(value, sim.cash), pb, { cur: currencyOf(s, q), at: Date.now() }, simCosts());
   if (!r.ok) { tradeMsg(ERR_MSG[r.error] || r.error, true); return false; }
   saveState(sim);
   renderAll();
@@ -814,6 +849,9 @@ async function resetSimulation(capital) {
   botLog = [];
   saveBotLog(botLog);
   st.lastEvals = {};
+  botCfg = safeBotConfig(botCfg); // reset reaplica a config segura antes de qualquer rodada
+  saveBotCfg(botCfg);
+  fillCfg();
   renderBotLog();
   if (botCfg.enabled) {
     tradeMsg("Resetado. Buscando oportunidades no mercado…");
@@ -823,7 +861,9 @@ async function resetSimulation(capital) {
     renderAll();
     loadChart();
     st.nextBotAt = Date.now() + (botCfg.intervalSec || 15) * 1000; // reset limpo; robô reinicia, não opera no mesmo instante
-    tradeMsg("Simulação resetada · robô reiniciado; primeira rodada na próxima cadência.");
+    tradeMsg(watch.length
+      ? `Simulação resetada · ${watch.length} ativos no monitor · robô em Tendência, sem top-up/short; primeira rodada na próxima cadência.`
+      : `Simulação resetada. Nenhum ativo carregado; descoberta indisponível ou monitor vazio. Adicione na mão.`);
   } else {
     watch = []; // robô parado + simulação zerada = monitor limpo
     saveWatch(watch, false);
@@ -850,10 +890,7 @@ $("capital").addEventListener("input", (e) => {
   e.target.value = fmtCapital(e.target.dataset.reais, false); // sem centavos enquanto digita: não engole o próximo dígito
   e.target.setSelectionRange(e.target.value.length, e.target.value.length);
 });
-$("btn-reset").addEventListener("click", async () => {
-  if (!confirm("Resetar a simulação? Saldo volta ao inicial fictício e posições/histórico são apagados.")) return;
-  await resetSimulation(loadCapital());
-});
+$("btn-reset").addEventListener("click", () => resetSimulation(loadCapital()));
 // localStorage cheio: avisa em vez de perder o estado no próximo reload.
 window.addEventListener("cs-save-error", () => tradeMsg("Armazenamento do navegador cheio: a simulação pode não ser salva. Resete ou limpe dados do site.", true));
 $("capital").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
@@ -897,7 +934,7 @@ document.querySelectorAll("button[data-pct]").forEach((b) =>
     $("sell-qty").value = String(Math.round(qty * 1e8) / 1e8).replace(".", ",");
   }),
 );
-for (const id of ["cfg-stop", "cfg-take", "cfg-cooldown", "cfg-interval", "cfg-vol", "cfg-robot-budget"])
+for (const id of ["cfg-stop", "cfg-take", "cfg-short", "cfg-cooldown", "cfg-interval", "cfg-vol", "cfg-robot-budget"])
   $(id).addEventListener("change", () => {
     botCfg = readCfg();
     saveBotCfg(botCfg);

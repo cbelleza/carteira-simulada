@@ -38,6 +38,8 @@ export function tvCandidates(s) {
   if (s === "SPX" || s === "SP500") return ["SP:SPX"];
   const base = s.replace(/(USDT|USD|BRL)$/, "");
   const c = [];
+  // Display *USD costuma ser alias do par *USDT da Binance (XRPUSD -> XRPUSDT).
+  if (/USD$/.test(s) && !/USDT$/.test(s)) c.push(`BINANCE:${base}USDT`);
   if (/(USDT|USD|BRL)$/.test(s)) c.push(`BINANCE:${s}`);
   c.push(`BINANCE:${base}USDT`, `BINANCE:${base}BRL`, `NASDAQ:${base}`, `NYSE:${base}`, `AMEX:${base}`, `BMFBOVESPA:${s}`);
   return [...new Set(c)];
@@ -284,7 +286,7 @@ export const needsBrapiToken = (full) => {
 export function fxSeriesFromRates(rates, sym) {
   return Object.entries(rates)
     .sort()
-    .map(([d, v]) => ({ t: new Date(d + "T12:00").getTime(), c: sym === "USDBRL" ? v.BRL : v.BRL / v.EUR }));
+    .map(([d, v]) => ({ t: new Date(d + "T12:00Z").getTime(), c: sym === "USDBRL" ? v.BRL : v.BRL / v.EUR }));
 }
 
 // Pura e testada: dobra a busca p/ arrastar p/ trás (teto da fonte).
@@ -320,7 +322,10 @@ export async function fetchOlder(state, sym, n = 500) {
 }
 
 // [{t,c}] p/ o gráfico. Throw = sem histórico (prata) ou sem token (EUA/BDR/IBOV).
-const ytdDays = () => Math.max(2, Math.round((Date.now() - new Date(new Date().getFullYear(), 0, 1).getTime()) / 864e5));
+const ytdDays = () => {
+  const now = new Date();
+  return Math.max(2, Math.round((now.getTime() - Date.UTC(now.getUTCFullYear(), 0, 1)) / 864e5));
+};
 export async function hist(state, sym = state.sel) {
   return cached(`h:${sym}:${state.range}:${state.tok}`, 300000, () => histUncached(state, sym));
 }

@@ -286,3 +286,18 @@ describe("short sem caixa p/ cobrir", () => {
     assert.ok(r.trade.realizedBRL < 0);
   });
 });
+
+describe("quantidade mínima arredondada", () => {
+  it("fração abaixo de 1e-8 é recusada sem mutar caixa nem criar trade qty=0", () => {
+    const s = newState(1000);
+    buyByValue(s, "X", 100, 100);
+    const cash = s.cash, qty = s.positions.X.qty, trades = s.trades.length;
+    assert.equal(sellQty(s, "X", 1e-9, 100).error, "quantidade_invalida");
+    assert.equal(s.cash, cash);
+    assert.equal(s.positions.X.qty, qty);
+    assert.equal(s.trades.length, trades);
+    const t = newState(1000);
+    openShort(t, "X", 100, 100);
+    assert.equal(coverShortQty(t, "X", 1e-9, 100).error, "quantidade_invalida");
+  });
+});

@@ -172,8 +172,10 @@ async function main(argv) {
     const { readFile } = await import("node:fs/promises");
     bars = JSON.parse(await readFile(file, "utf8"));
   } else {
-    const { hist } = await import("../public/src/providers.js");
-    const pts = await hist({ cls: {}, tok: "", range, sel: sym }, sym);
+    const { resolve, hist } = await import("../public/src/providers.js");
+    const state = { cls: {}, tok: process.env.BRAPI_TOKEN || "" };
+    await resolve(state, sym); // sem classe resolvida o hist não acha a fonte do símbolo
+    const pts = await hist({ ...state, range, sel: sym }, sym);
     bars = pts || [];
   }
 

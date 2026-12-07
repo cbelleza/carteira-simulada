@@ -57,6 +57,10 @@ describe("backtest", () => {
     assert.ok(r.trades.some((t) => t.side === "sell" && t.short), "abre short");
     assert.ok(r.trades.some((t) => t.side === "buy" && t.short), "cobre");
   });
+  it("shortEnabled=false não abre short em baixa", () => {
+    const r = runBacktest(downtrendBars(), { initialCash: 100000, cfg: { shortEnabled: false } });
+    assert.ok(!r.trades.some((t) => t.short));
+  });
   it("histórico curto = sem operação, nada inventado", () => {
     const r = runBacktest(uptrendBars(10), { initialCash: 100000 });
     assert.equal(r.numTrades, 0);

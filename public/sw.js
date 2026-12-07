@@ -26,6 +26,7 @@ const SHELL = [
 ];
 
 const stash = (req, res) => {
+  if (!res.ok) return res; // erro transitório não vira resposta permanente no cache
   const copia = res.clone();
   return caches
     .open(V)
@@ -38,7 +39,7 @@ self.addEventListener("install", (e) => {
   e.waitUntil(
     caches
       .open(V)
-      .then((c) => Promise.allSettled(SHELL.map((u) => c.add(u))))
+      .then((c) => Promise.all(SHELL.map((u) => c.add(u))))
       .then(() => self.skipWaiting()),
   );
 });

@@ -27,6 +27,8 @@ export function newState(initialCash = INITIAL_CASH) {
 }
 
 const round8 = (n) => Math.round(n * 1e8) / 1e8;
+// Valida a quantidade já arredondada: fração menor que 1e-8 viraria trade com qty=0.
+const validQty = (v) => Number.isFinite(v) && round8(v) > 0;
 
 // Preço nativo -> BRL. cur explícito manda; sem cur, B3/BDR/IBOV (código com
 // dígito ou IBOV) é BRL (fallback Brapi não traz cur) e o resto é USD via fx.
@@ -99,7 +101,7 @@ export function buyByValue(state, sym, valueBRL, pb, meta = {}, costs = {}) {
 export function sellQty(state, sym, qty, pb, meta = {}, costs = {}) {
   const pos = state.positions[sym];
   if (pos && pos.qty < 0) return { ok: false, error: "posicao_vendida" }; // short fecha por coverShortQty
-  if (!(qty > 0) || !Number.isFinite(qty)) return { ok: false, error: "quantidade_invalida" };
+  if (!validQty(qty)) return { ok: false, error: "quantidade_invalida" };
   if (!(pb > 0) || !Number.isFinite(pb)) return { ok: false, error: "sem_preco" };
   if (!pos || qty > pos.qty + 1e-9) return { ok: false, error: "posicao_insuficiente" };
   const execP = sellPriceBRL(pb, costs);
@@ -144,7 +146,7 @@ export function openShort(state, sym, valueBRL, pb, meta = {}, costs = {}) {
 // Sem margem: se o caixa não cobre a recompra, o caixa fica negativo (dívida) em vez de travar o stop.
 export function coverShortQty(state, sym, qty, pb, meta = {}, costs = {}) {
   const pos = state.positions[sym];
-  if (!(qty > 0) || !Number.isFinite(qty)) return { ok: false, error: "quantidade_invalida" };
+  if (!validQty(qty)) return { ok: false, error: "quantidade_invalida" };
   if (!(pb > 0) || !Number.isFinite(pb)) return { ok: false, error: "sem_preco" };
   if (!pos || pos.qty >= 0) return { ok: false, error: "sem_posicao_vendida" };
   const shortQty = -pos.qty;

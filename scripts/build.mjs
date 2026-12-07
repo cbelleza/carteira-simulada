@@ -11,7 +11,7 @@ await build();
 await mkdir(join(output, "icons"), { recursive: true });
 await cp(join(root, "public/icons"), join(output, "icons"), { recursive: true });
 await cp(join(root, "public/vendor"), join(output, "vendor"), { recursive: true });
-for (const file of ["sw.js", "manifest.webmanifest", "favicon.svg", "apple-touch-icon.png"]) {
+for (const file of ["sw.js"]) {
   await copyFile(join(root, "public", file), join(output, file));
 }
 
@@ -25,7 +25,7 @@ function addEntry(entry) {
   entry.imports?.forEach((key) => addEntry(manifest[key]));
 }
 Object.values(manifest).forEach(addEntry);
-for (const file of ["/manifest.webmanifest", "/favicon.svg", "/apple-touch-icon.png", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-maskable-512.png", "/vendor/lightweight-charts.standalone.production.js"]) {
+for (const file of ["/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-maskable-512.png", "/vendor/lightweight-charts.standalone.production.js"]) {
   files.add(file);
 }
 

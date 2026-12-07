@@ -15,6 +15,10 @@ describe("tvCandidates", () => {
     assert.ok(c.includes("BMFBOVESPA:IBM"));
   });
   it("par explícito primeiro", () => assert.equal(tvCandidates("USDCBRL")[0], "BINANCE:USDCBRL"));
+  it("alias *USD tenta o par *USDT da Binance primeiro", () => {
+    assert.equal(tvCandidates("XRPUSD")[0], "BINANCE:XRPUSDT");
+    assert.equal(tvCandidates("BNBUSD")[0], "BINANCE:BNBUSDT");
+  });
   it("índices", () => {
     assert.deepEqual(tvCandidates("DJI"), ["DJ:DJI"]);
     assert.deepEqual(tvCandidates("NDX"), ["NASDAQ:NDX"]);
@@ -317,6 +321,7 @@ describe("fxSeriesFromRates", () => {
     const pts = fxSeriesFromRates(rates, "USDBRL");
     assert.equal(pts.length, 2);
     assert.ok(Math.abs(pts[1].c - 5.1307) < 1e-9);
+    assert.equal(pts[0].t, Date.parse("2026-09-16T12:00:00Z"));
   });
   it("EURBRL via cross, sem NaN", () => {
     const pts = fxSeriesFromRates(rates, "EURBRL");

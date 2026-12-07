@@ -29,7 +29,7 @@ body {
   font-size: 15px;
   line-height: 1.45;
 }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sr-only { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .up { color: var(--up); }
 .dn { color: var(--dn); }
 .muted { color: var(--faint); }
@@ -117,8 +117,8 @@ button.autopilot[aria-pressed="true"]::before { background: currentColor; }
   padding: 12px 16px 20px; max-width: 1360px; margin: 0 auto; align-items: start;
 }
 .col-main { display: grid; gap: 12px; min-width: 0; }
-.col-side { display: grid; gap: 12px; position: sticky; top: 70px; }
-.panel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px 18px; box-shadow: var(--shadow); }
+.col-side { display: grid; gap: 12px; position: sticky; top: 70px; min-width: 0; max-width: 100%; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px 18px; box-shadow: var(--shadow); min-width: 0; }
 .panel.accent { border-color: var(--accent-line); background: #fdfeff; }
 .panel h2 { font-size: clamp(20px, 2.2vw, 24px); margin: 2px 0 10px; font-weight: 700; }
 .panel h3 { font-size: 14px; margin: 16px 0 6px; font-weight: 700; }
@@ -129,7 +129,7 @@ button.autopilot[aria-pressed="true"]::before { background: currentColor; }
 .chart-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ohlc { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; min-height: 17px; }
 
-.tblwrap { overflow-x: auto; }
+.tblwrap { overflow-x: auto; min-width: 0; max-width: 100%; }
 .monitor-wrap { max-height: min(56vh, 520px); overflow: auto; overscroll-behavior: contain; }
 .monitor-wrap thead th { position: sticky; top: 0; z-index: 2; background: var(--card); box-shadow: 0 1px 2px rgba(19, 23, 34, .08); }
 .tbl { border-collapse: collapse; width: 100%; min-width: 700px; }
@@ -177,11 +177,13 @@ button.autopilot[aria-pressed="true"]::before { background: currentColor; }
 .status { color: var(--faint); font-size: 13px; min-height: 17px; margin: 8px 0 0; }
 .status.err { color: var(--dn); }
 
-.cfg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-.cfg-grid label, .field { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
-.cfg-grid input, .cfg-grid select, .field input, .field select { width: 100%; }
+.cfg-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-bottom: 12px; }
+.cfg-grid label, .field { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 0; }
+.cfg-grid input, .cfg-grid select, .field input, .field select { width: 100%; min-width: 0; }
+.cfg-grid label.cfg-check { grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
+.cfg-grid label.cfg-check input[type="checkbox"] { width: 24px; height: 24px; min-height: 24px; padding: 0; margin: 0; border-radius: 4px; accent-color: var(--accent); }
 .cfg-wide { grid-column: 1 / -1; }
-.bot-advanced { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px 12px; }
+.bot-advanced { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px 12px; min-width: 0; max-width: 100%; }
 .bot-advanced summary { display: flex; align-items: center; min-height: 32px; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--muted); }
 .bot-advanced[open] summary { margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line-soft); }
 #btn-analyze, #btn-buy { width: 100%; }
@@ -203,10 +205,11 @@ button.autopilot[aria-pressed="true"]::before { background: currentColor; }
 @media (max-width: 1080px) {
   .kpis { grid-template-columns: repeat(3, 1fr); }
   .kpi:nth-child(3) { border-right: 0; }
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
   .col-side { position: static; }
 }
 @media (max-width: 680px) {
+  .cfg-grid { grid-template-columns: minmax(0, 1fr); }
   .kpis { grid-template-columns: repeat(2, 1fr); padding: 12px 10px 2px; }
   .layout { padding: 10px; }
   .panel { padding: 12px; border-radius: 12px; }

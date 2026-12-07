@@ -15,13 +15,13 @@ Sem o Worker de pé (`npm run dev` sozinho), o monitor e o gráfico funcionam; s
 
 ## A carteira simulada
 
-- Saldo inicial fictício **R$ 100.000** (botão “Resetar simulação” volta a ele e apaga posições/histórico deste navegador).
+- Saldo inicial fictício **R$ 100.000** (botão “Resetar simulação” volta a ele, apaga posições/histórico deste navegador e reaplica a config segura do robô: Tendência diária, sem top-up, sem limite fixo de posições e sem short; stop/alvo/filtro atuais são mantidos).
 - **Comprar pelo valor em R$** (mínimo R$ 100): quantidade = valor ÷ preço atual; campo com máscara pt-BR (os dois últimos dígitos são centavos) e atalhos R$ 1.000/5.000/10.000 preenchem o valor. **Vender por quantidade ou %** da posição (25/50/Tudo); na seção **Posições**, botão **Vender** vende tudo daquele ativo de uma vez (mesma exigência de cotação fresca/sessão aberta).
 - Preço médio (PM) em BRL recalcula a cada compra; não muda na venda. Resultado realizado = `(preço da venda − PM) × quantidade`; resultado aberto = `(preço atual − PM) × quantidade`.
 - Patrimônio = caixa + Σ(posição × preço atual). Ativo em dólar converte pelo câmbio AwesomeAPI (bid/ask realtime); sem câmbio publicado ou com mais de 10 min, o ativo em USD não opera — nada é inventado.
 - Execução pelo **último preço válido, com horário na tela**. Cotação com mais de 10 min (ou ausente) bloqueia manual e robô. Fora de pregão, o preço é a última referência da fonte (B3 tem delay de ~15 min na origem).
 - Campo **Capital inicial** no topo (valor formatado `100.000,00`): editar reinicia a simulação com o novo saldo e, com o autopiloto ligado, reinicia o robô e recompõe a carteira. Piso R$ 100.
-- Frações de ativo liberadas; **taxa de corretora simulada** no robô/backtest (`feePct`, padrão 0,1% por lado — Binance spot; 0,075% com desconto BNB); **robô e backtest simulam spread+slippage** por lado (`spreadPct`/`slippagePct`, padrão 0,1%+0,1%; manual sem custo); sem IR, dividendos ou splits.
+- Frações de ativo liberadas; **taxa de corretora simulada** no robô/backtest (`feePct`, padrão 0,1% por lado — Binance spot; 0,075% com desconto BNB); **robô e backtest simulam spread+slippage** por lado (`spreadPct`/`slippagePct`, padrão 0,1%+0,1%; manual também com custo); sem IR, dividendos ou splits.
 - Posição sem preço atualizado aparece sem resultado (nunca R$ 0 falso) e o patrimônio é marcado parcial.
 
 ## Pregão e cotações ao vivo
@@ -34,11 +34,11 @@ Cada linha do monitor traz um minigráfico dos últimos preços recebidos (até 
 
 ## O robô simulado
 
-Desligado por padrão. Ligado, ele roda a cada intervalo configurado (padrão 15s) sobre a watchlist inteira. Em **Ajustes → Estratégia** escolha **Tendência (diário)** (histórico de 3M) ou **Intraday (15m)** (histórico de 1D, velas de 15m, com preset de stop 1,5%, alvo 3% e vol. máx. 1% — todos editáveis depois). Acelerar a rodada não muda o sinal: MM9/MM21 e retorno 20b vêm de velas diárias, então movimentos curtos de preço seguem sem gerar entrada. Só opera no simulador, com cotação fresca, e registra cada operação no painel e no histórico (origem “Robô”). Use o botão **Ativar autopiloto (simulado)** no painel do robô — é o único controle de ligar/desligar. Ele liga as regras, roda uma rodada imediata e compra/vende sozinho com as cotações do momento. Ou abra `http://localhost:5173/?auto=1` para ligar na carga. A configuração fica salva, então continua ligado nas próximas visitas. Sem o botão/parâmetro, segue desligado. A cada rodada, o status traz um resumo como “22 analisados · 15 pregão fechado · 5 sem sinal de entrada”; os motivos completos ficam em **Ajustes → Melhores sinais agora**.
+Desligado por padrão. Ligado, ele roda a cada intervalo configurado (padrão 15s) sobre a watchlist inteira. Em **Ajustes → Estratégia** escolha **Tendência (diário)** (histórico de 3M) ou **Intraday (15m)** (histórico de 1D, velas de 15m, com preset de stop 1,5%, alvo 3% e vol. máx. 1% — todos editáveis depois). Acelerar a rodada não muda o sinal: MM9/MM21 e retorno 20b vêm de velas diárias, então movimentos curtos de preço seguem sem gerar entrada. Só opera no simulador, com cotação fresca, e registra cada operação no painel e no histórico (origem “Robô”). Use o botão **Ativar autopiloto (simulado)** no painel do robô — é o único controle de ligar/desligar. Ele liga as regras, roda uma rodada imediata e compra/vende sozinho com as cotações do momento. Ou abra `http://localhost:5173/?auto=1` para ligar na carga. A configuração fica salva, então continua ligado nas próximas visitas. Sem o botão/parâmetro, segue desligado. A cada rodada, o status traz um resumo como “22 analisados · 15 pregão fechado · 5 sem sinal de entrada”; os motivos por ativo ficam em **Ajustes → Diagnóstico por ativo** (regime, MM9/MM21, retorno 20b, RSI, volatilidade, motivo e bloqueio); os melhores sinais ficam em **Melhores sinais agora**.
 
 **Entrada** (sem posição no ativo), tudo junto:
 
-- **regime pela média longa** (`regimeOf`, 200 barras; sem 200 usa a média disponível): em alta segue tendência comprada; em baixa abre **short** (MM9<MM21 + preço abaixo da MM21 + retorno 20b<0 + RSI≥25). Com `bounceEnabled` ligado, a baixa troca o short por **repique** comprado (RSI-14 cruza 30 para cima + preço na MM9, alvo MM21/RSI 60);
+- **regime pela média longa** (`regimeOf`, 200 barras; sem 200 usa a média disponível): em alta segue tendência comprada; em baixa abre **short** só com `shortEnabled` (padrão on; checkbox **Permitir short**; false = só compra; short já aberto pode ser coberto): MM9<MM21 + preço abaixo da MM21 + retorno 20b<0 + RSI≥25. Com `bounceEnabled` ligado, a baixa troca o short por **repique** comprado (RSI-14 cruza 30 para cima + preço na MM9, alvo MM21/RSI 60);
 - tendência de alta: MM9 > MM21 e último fechamento acima da MM21;
 - momentum: retorno das últimas 20 barras > 0;
 - RSI-14 ≤ 75 (não persegue topo);
@@ -59,7 +59,7 @@ Desligado por padrão. Ligado, ele roda a cada intervalo configurado (padrão 15
 6. **Tendência rompeu** (posição comprada): MM9 abaixo da MM21 com o preço abaixo dela → vende tudo;
 7. **Time stop** `timeStopMin` (0 = off): posição aberta há mais que N min → vende/cobre tudo.
 
-**Posições vendidas (short)**: o robô abre short no regime de baixa e a seção Posições mostra a linha como “vendido (short)”, com valor negativo (passivo) e botão **Cobrir**. O caixa recebe a venda na abertura e paga a recompra na cobertura; se faltar caixa, ele fica negativo (margem) em vez de travar o stop. O realizado aparece no Histórico. Sem liquidação forçada no simulador.
+**Posições vendidas (short)**: com `shortEnabled`, o robô abre short no regime de baixa e a seção Posições mostra a linha como “vendido (short)”, com valor negativo (passivo) e botão **Cobrir**. O caixa recebe a venda na abertura e paga a recompra na cobertura; se faltar caixa, ele fica negativo (margem) em vez de travar o stop. O realizado aparece no Histórico. Sem liquidação forçada no simulador.
 
 Depois de vender, o robô espera 60 min (configurável) para recomprar o mesmo ativo. Os parâmetros editáveis no painel são stop, alvo, **Alocação robô %**, cooldown, intervalo e volatilidade máxima; os demais (`trailPct`, `takeSellPct`, `atrStopMult`, `timeStopMin`, `riskPct`, `maxOrderPct`, `maxClassPct`, `spreadPct`, `slippagePct`, `feePct`, `topUpMinPct`) têm padrão sensato e ficam salvos. O valor da ordem não é cravado: é calculado a cada rodada. Os parâmetros ficam em **Ajustes** (recolhido por padrão). Em **Carteira recomendada**, escolha Mista (padrão), Cripto 24h, B3 ou EUA. O monitor começa vazio; ao ligar o autopiloto ele monta a carteira com os ativos mais negociados da escolha (cripto ordenada por valor de mercado, scanner TradingView), mostra a quantidade no cabeçalho e a recompõe a cada 5 min conforme o mercado muda. Posições abertas nunca saem do monitor; ao desligar, só elas ficam. A escolha é salva junto com a configuração.
 
@@ -75,7 +75,7 @@ Compra e venda do robô aplicam custo realista **por lado** (`spreadPct` metade 
 
 `node scripts/backtest.mjs SYMBOL [--range 3M] [--mode trend|intraday] [--spread 0.1] [--slippage 0.1] [--fee 0.1] [--cash 100000] [--file bars.json]`
 
-Reusa `bot.js` + `portfolio.js`, roda a regra barra a barra sobre histórico OHLC (Binance/Frankfurter/Brapi/Yahoo via `providers`, ou `--file` com `[{t,o,h,l,c,v}]`/`[t,o,h,l,c,v]`), aplica os custos simulados, fecha posição no fim e imprime operações, realizado, patrimônio, retorno, **max drawdown**, **buy-and-hold** na mesma série e diferença. Núcleo puro `runBacktest(bars, opts)` (`scripts/backtest.mjs`), testado. Preço na moeda da série (sem conversão de FX no backtest). Histórico passado não garante futuro.
+Reusa `bot.js` + `portfolio.js`, roda a regra barra a barra sobre histórico OHLC (Binance/Frankfurter/Brapi/Yahoo via `providers`, ou `--file` com `[{t,o,h,l,c,v}]`/`[t,o,h,l,c,v]`), aplica os custos simulados, fecha posição no fim e imprime operações, realizado, patrimônio, retorno, **max drawdown**, **buy-and-hold** na mesma série e diferença. Núcleo puro `runBacktest(bars, opts)` (`scripts/backtest.mjs`), testado. No CLI, `BRAPI_TOKEN` opcional habilita histórico de EUA/BDR/IBOV. Preço na moeda da série (sem conversão de FX no backtest). Histórico passado não garante futuro.
 
 ## Futuro: corretora/Binance de verdade
 
@@ -123,7 +123,7 @@ tests/                     # node:test: portfolio, bot, providers
 ./deploy.sh   # valida, gera hashes, publica Worker+assets e roda o smoke
 ```
 
-O CI valida em Pull Requests e publica em pushes para `main` (secret `CLOUDFLARE_API_TOKEN`). Não há D1 nem login: primeiro deploy precisa só do Worker (`wrangler deploy` cria). Só `dist/` é publicado; `.dev.vars` nunca sobe.
+O CI valida em Pull Requests e publica em pushes para `master` quando `CLOUDFLARE_API_TOKEN` existe; sem o secret, só valida. Deploy manual exige autenticação na Cloudflare (`wrangler login` ou `CLOUDFLARE_API_TOKEN=… ./deploy.sh`); a aplicação não tem login. Primeiro deploy precisa só do Worker (`wrangler deploy` cria). Só `dist/` é publicado; `.dev.vars` nunca sobe.
 
 ## Limitações honestas
 

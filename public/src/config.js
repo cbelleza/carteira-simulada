@@ -11,7 +11,7 @@ export const WS_URL = "wss://data-stream.binance.vision"; // push ~1s cripto
 export const TV_COLS = ["name", "description", "close", "change", "change_abs", "currency"];
 
 // Bump quando mudar o mapeamento símbolo->fonte (invalida o cs-cls guardado).
-export const CLS_VERSION = 1;
+export const CLS_VERSION = 2; // mudou ordem BINANCE *USD -> *USDT: descarta cs-cls antigo
 
 import { REGISTRY } from "./registry.js";
 

@@ -5,6 +5,17 @@ import { defineConfig } from "vite";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+export function isLocal(req) {
+  const raw = String(req.headers?.host || "");
+  const host = raw.startsWith("[") ? raw.slice(1, raw.indexOf("]")) : raw.replace(/:\d+$/, "");
+  let originHost = null;
+  try { originHost = req.headers?.origin ? new URL(req.headers.origin).hostname.replace(/^\[|\]$/g, "") : null; } catch {}
+  const site = req.headers?.["sec-fetch-site"];
+  if (site && site !== "same-origin" && site !== "same-site" && site !== "none") return false;
+  return LOCAL_HOSTS.has(host) && (!originHost || LOCAL_HOSTS.has(originHost));
+}
+
 function devEnv() {
   return {
     name: "dev-env",
@@ -12,10 +23,12 @@ function devEnv() {
       server.middlewares.use((req, res, next) => {
         if (new URL(req.url, "http://localhost").pathname !== "/env.js") return next();
         let value = "window.__ENV={};";
-        try {
-          const token = readFileSync(join(root, ".dev.vars"), "utf8").match(/^BRAPI_API_TOKEN=(.+)$/m)?.[1]?.trim().replace(/^["']|["']$/g, "");
-          if (token) value = `window.__ENV=${JSON.stringify({ BRAPI_API_TOKEN: token })};`;
-        } catch {}
+        if (isLocal(req)) {
+          try {
+            const token = readFileSync(join(root, ".dev.vars"), "utf8").match(/^BRAPI_API_TOKEN=(.+)$/m)?.[1]?.trim().replace(/^["']|["']$/g, "");
+            if (token) value = `window.__ENV=${JSON.stringify({ BRAPI_API_TOKEN: token })};`;
+          } catch {}
+        }
         res.setHeader("content-type", "text/javascript");
         res.setHeader("cache-control", "no-store");
         res.end(value);

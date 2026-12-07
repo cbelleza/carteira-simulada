@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
 
+// shortcut: URL fixa da conta da casa; upgrade: passar SMOKE_URL ao publicar em outra conta/domínio.
 const base = new URL(process.env.SMOKE_URL || "https://carteira-simulada.ofbizbrazil1.workers.dev");
 const localHtml = await readFile(new URL("../dist/index.html", import.meta.url), "utf8");
 const localSw = await readFile(new URL("../dist/sw.js", import.meta.url), "utf8");
 const localSwHash = localSw.match(/const V = "cs-v([a-f0-9]{12})"/)?.[1];
-if (!localSwHash || !localHtml.includes("/assets/")) throw new Error("build local sem shell versionado");
+const localAssets = [...localHtml.matchAll(/["'](\/assets\/[^"']+\.(?:js|css))(?:\?v=[^"']*)?["']/g)].map((m) => m[1]);
+if (!localSwHash || !localAssets.length) throw new Error("build local sem shell versionado");
 
 async function smoke() {
   // `cache: no-store` manda o header ao browser, mas o edge do Cloudflare
@@ -21,7 +23,7 @@ async function smoke() {
   const html = await rootResponse.text();
   const sw = await swResponse.text();
   const swHash = sw.match(/const V = "cs-v([a-f0-9]{12})"/)?.[1];
-  if (!html.includes("/assets/")) throw new Error("HTML remoto sem assets versionados");
+  for (const asset of localAssets) if (!html.includes(asset)) throw new Error(`HTML remoto sem ${asset}`);
   if (swHash !== localSwHash) throw new Error(`hash SW divergente: remoto ${swHash || "ausente"}, local ${localSwHash}`);
   console.log(`Smoke OK: ${base.origin} (${localSwHash})`);
 }

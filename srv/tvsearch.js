@@ -18,7 +18,7 @@ const memo = (k, ms, fn) => {
     MEM.delete(k);
   }
   const p = fn().catch((e) => {
-    MEM.delete(k); // falha não envenena: próxima tentativa re-tenta
+    if (MEM.get(k)?.p === p) MEM.delete(k); // falha antiga não apaga cache novo
     throw e;
   });
   MEM.set(k, { t: now, p });
@@ -97,6 +97,12 @@ const yahQuote = async (y, range = "1d", interval = "1d", wantCandles = false) =
 
 // GET /api/tsq?s=IG:OILUK,IG:XTIUSD -> {FULL:{p,prev,cur}|null}. `prev` é o
 // fechamento anterior (base do pc%/v$ que o cliente calcula).
+// Puro: aliases que resolvem para o mesmo ticker Yahoo dividem 1 fetch.
+export function yahooKeys(syms) {
+  const pairs = syms.map((full) => [full, yahooDe(full)]);
+  return { pairs, keys: [...new Set(pairs.map(([, y]) => y).filter(Boolean))] };
+}
+
 export const tsq = (req) => {
   const url = new URL(req.url);
   const syms = (url.searchParams.get("s") || "")
@@ -108,11 +114,14 @@ export const tsq = (req) => {
   const range = url.searchParams.get("range") || "1d";
   const interval = url.searchParams.get("interval") || "1d";
   const wantCandles = url.searchParams.get("candles") === "1";
-  const out = {};
-  return Promise.all(
-    syms.map(async (full) => {
-      const y = yahooDe(full);
-      if (!y) return void (out[full] = null);
-      out[full] = await memo("yq:" + full + ":" + range + ":" + interval + (wantCandles ? "c" : ""), 10000, () => yahQuote(y, range, interval, wantCandles)).catch(() => null);    }),
-  ).then(() => json(out));
+  const { pairs, keys } = yahooKeys(syms);
+  return Promise.all(keys.map(async (y) => [
+    y,
+    await memo("yq:" + y + ":" + range + ":" + interval + (wantCandles ? "c" : ""), 10000, () => yahQuote(y, range, interval, wantCandles)).catch(() => null),
+  ])).then((fetched) => {
+    const byKey = new Map(fetched);
+    const out = {};
+    for (const [full, y] of pairs) out[full] = y ? byKey.get(y) ?? null : null;
+    return json(out);
+  });
 };

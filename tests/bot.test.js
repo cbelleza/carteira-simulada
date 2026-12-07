@@ -349,6 +349,17 @@ describe("short", () => {
     assert.match(ev.reason, /tendência de baixa/);
     assert.ok(ev.valueBRL >= MIN_ORDER_BRL);
   });
+  it("shortEnabled=false bloqueia short nova em baixa", () => {
+    const cs = downtrend();
+    const ev = evaluate({ ...base, closes: cs, priceBRLNow: cs[cs.length - 1], cfg: { shortEnabled: false } });
+    assert.equal(ev.action, "hold", ev.reason);
+    assert.match(ev.reason, /short desativado/);
+  });
+  it("shortEnabled=false não impede cobrir short já aberto", () => {
+    const ev = evaluate({ ...base, closes: downCloses(), priceBRLNow: 108, position: { qty: 10, avgBRL: 100, short: true }, cfg: { shortEnabled: false } });
+    assert.equal(ev.action, "cover");
+    assert.match(ev.reason, /stop loss/);
+  });
   it("stop do short dispara quando o preço sobe contra", () => {
     const ev = evaluate({ ...base, closes: downCloses(), priceBRLNow: 108, position: { qty: 10, avgBRL: 100, short: true } });
     assert.equal(ev.action, "cover");

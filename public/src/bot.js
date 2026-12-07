@@ -44,6 +44,7 @@ export const DEFAULT_BOT_CFG = {
   robotTopUp: true, // robô também SOMA numa posição aberta (injeção de capital), não só abre nova
   topUpMinPct: 3, // top-up só quando a posição já está neste lucro (%): soma em vencedor, não no zero a zero
   bounceEnabled: false, // repique em regime de baixa: opt-in (medição não mostrou vantagem sobre ficar fora)
+  shortEnabled: true, // permite short em regime de baixa; false = só compra, mas short aberto pode ser coberto
   spreadPct: 0.1, // custo simulado: spread total % (metade por lado)
   slippagePct: 0.1, // custo simulado: derrapagem % por lado
   feePct: 0.1, // taxa da corretora por lado (Binance spot 0,1%; 0,075% com BNB)
@@ -314,6 +315,7 @@ export function evaluate({
       if (crossed && lastClose > smaFast)
         return { action: "buy", addTo: false, bounce: true, reason: `repique em baixa · RSI ${rsiV.toFixed(0)} · virada`, score: sc, indicators, valueBRL: Math.floor(capped) };
     }
+    if (!cfg.shortEnabled) return held ? mantida() : hold("regime de baixa; short desativado");
     // Short de tendência (padrão em baixa): espelho da entrada comprada.
     if (!(smaFast < smaSlow && lastClose < smaSlow)) return held ? mantida() : hold("sem tendência de baixa (MM9 × MM21)");
     if (ret20 == null || ret20 >= 0) return held ? mantida() : hold("momentum 20 barras sem força");
@@ -325,7 +327,7 @@ export function evaluate({
   }
   if (vol != null && vol > cfg.maxVolPct) return held ? mantida() : hold(`volatilidade alta (${vol.toFixed(1)}%)`);
 
-  const shortEntry = regime === "down";
+  const shortEntry = regime === "down" && cfg.shortEnabled;
   return {
     action: shortEntry ? "short" : "buy",
     addTo: held, // top-up numa posição já aberta vs nova entrada

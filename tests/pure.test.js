@@ -3,7 +3,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { nearestIdx, fmtDay, rangeStats, chartKind } from "../public/src/chart.js";
 import { norm, fmt, dec, priceDec, canon, sparklineSVG, fmtPct, formatBRLInput } from "../public/src/symbols.js";
-import { buscaFor } from "../srv/tvsearch.js";
+import { buscaFor, yahooKeys } from "../srv/tvsearch.js";
+import { isLocal } from "../vite.config.js";
 
 describe("helpers puros do gráfico", () => {
   it("nearestIdx: vizinho dentro da tolerância; fora devolve -1", () => {
@@ -141,8 +142,61 @@ describe("estado persistido", () => {
     const saved = JSON.parse(mem.get("cs-state"));
     assert.equal(saved.trades.length, 502);
     assert.equal(saved.trades.reduce((a, t) => a + (t.realizedBRL || 0), 0), 502);
-    assert.equal(saved.trades[0].origin, undefined); // antigo compactado
+    assert.equal(saved.trades[0].origin, "bot"); // antigo compactado, mas com origem p/ cooldown
     assert.equal(saved.trades.at(-1).origin, "bot"); // recente intacto
     delete globalThis.localStorage;
+  });
+});
+
+describe("chaves Yahoo deduplicadas", () => {
+  it("aliases do mesmo ticker dividem um fetch", () => {
+    const { pairs, keys } = yahooKeys(["X:WTI1", "X:WTI2", "IG:OILUK", "BTCUSD"]);
+    assert.deepEqual(keys, ["CL=F", "BZ=F"]);
+    assert.equal(pairs[3][1], null);
+  });
+});
+
+describe("token de dev só em loopback", () => {
+  const req = (host, origin, site) => ({ headers: { host, ...(origin ? { origin } : {}), ...(site ? { "sec-fetch-site": site } : {}) } });
+  it("aceita loopback e rejeita LAN/cross-site", () => {
+    assert.equal(isLocal(req("localhost:5173")), true);
+    assert.equal(isLocal(req("127.0.0.1:5173")), true);
+    assert.equal(isLocal(req("192.168.1.10:5173")), false);
+    assert.equal(isLocal(req("localhost:5173", "http://evil.test", "cross-site")), false);
+  });
+});
+
+describe("estado legado e watch", () => {
+  const stub = () => {
+    const mem = new Map();
+    globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+    return mem;
+  };
+  it("funde aliases canônicos e deduplica o monitor", async () => {
+    const mem = stub();
+    const { loadState, loadWatch } = await import("../public/src/store.js");
+    mem.set("cs-state", JSON.stringify({
+      cash: 0, initialCash: 1000, trades: [],
+      positions: { BTC: { qty: 1, avgBRL: 100 }, BTCUSD: { qty: 2, avgBRL: 200 } },
+    }));
+    const s = loadState();
+    assert.deepEqual(Object.keys(s.positions), ["BTCUSD"]);
+    assert.equal(s.positions.BTCUSD.qty, 3);
+    assert.equal(s.positions.BTCUSD.avgBRL, 500 / 3);
+    mem.set("cs-watch", JSON.stringify(["BTC", "BTCUSDT", "PETR4"]));
+    assert.deepEqual(loadWatch(), ["BTCUSD", "PETR4"]);
+    delete globalThis.localStorage;
+  });
+  it("reset reaplica config segura sem mexer no resto", async () => {
+    const { safeBotConfig } = await import("../public/src/store.js");
+    const cfg = { mode: "intraday", robotTopUp: true, maxPositions: 3, shortEnabled: true, stopPct: 2, markets: ["crypto"] };
+    const out = safeBotConfig(cfg);
+    assert.equal(out.mode, "trend");
+    assert.equal(out.robotTopUp, false);
+    assert.equal(out.maxPositions, 0);
+    assert.equal(out.shortEnabled, false);
+    assert.equal(out.stopPct, 2);
+    assert.deepEqual(out.markets, ["crypto"]);
+    assert.equal(cfg.mode, "intraday");
   });
 });
