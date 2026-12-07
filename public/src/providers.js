@@ -292,6 +292,28 @@ export function fxSeriesFromRates(rates, sym) {
 // Pura e testada: dobra a busca p/ arrastar p/ trás (teto da fonte).
 const preload2 = (n, cap) => Math.min(cap, n * 2);
 
+export async function fetchBinanceKlines(symbol, interval, limit) {
+  const query = `klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}`;
+  const bases = [BN, "https://api.binance.com/api/v3"];
+  const errors = [];
+  for (const base of [...new Set(bases)]) {
+    try {
+      const response = await fetch(`${base}/${query}`, { signal: AbortSignal.timeout(15000) });
+      const text = await response.text();
+      const contentType = response.headers.get("content-type") || "";
+      if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}; content-type=${contentType}; body=${text.slice(0, 180)}`);
+      let parsed;
+      try { parsed = JSON.parse(text); }
+      catch (error) { throw new Error(`HTTP ${response.status}; content-type=${contentType}; body=${text.slice(0, 180)}; ${error instanceof Error ? error.message : String(error)}`); }
+      if (!Array.isArray(parsed)) throw new Error(`HTTP ${response.status}; body não é lista; body=${text.slice(0, 180)}`);
+      return parsed;
+    } catch (error) {
+      errors.push(`${new URL(base).hostname}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  throw new Error(`Binance klines ${symbol} ${interval}; ${errors.join(" | ")}`.slice(0, 500));
+}
+
 // Lazy-load p/ trás no pan (a fonte pagina ao arrastar). Sem cache: cada ponta chama 1x.
 // Retorna barras ANTERIORES a chartPts[0] (ou [] se esgotou/sem paginação). Nunca throw.
 export async function fetchOlder(state, sym, n = 500) {
@@ -337,7 +359,7 @@ async function histUncached(state, sym = state.sel) {
   if (bnSymFull) {
     const lim0 = R.bn[1] === "YTD" ? ytdDays() : R.bn[1];
     const lim = preload2(lim0, 1000);
-    const r = await fetchJ(`${BN}/klines?symbol=${bnSymFull}&interval=${R.bn[0]}&limit=${lim}`);
+    const r = await fetchBinanceKlines(bnSymFull, R.bn[0], lim);
     const pts = r.map((k) => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }));
     if (pts.length > lim0) pts.visCount = lim0; // exibe a janela pedida; resto é margem p/ o pan
     return pts;

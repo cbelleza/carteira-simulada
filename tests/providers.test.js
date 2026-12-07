@@ -2,7 +2,7 @@
 // registry completo daquele projeto foram trocados por símbolos deste universo.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { tvCandidates, brapiSymbolFor, needsBrapiToken, fxSeriesFromRates, awesomeQuotes, bookQuotes, fetchOlder, hist, resolve, brapiQuotes, quotes, cfdQuote, origemCfd, scanRegion } from "../public/src/providers.js";
+import { tvCandidates, brapiSymbolFor, needsBrapiToken, fxSeriesFromRates, awesomeQuotes, bookQuotes, fetchOlder, hist, resolve, brapiQuotes, quotes, cfdQuote, origemCfd, scanRegion, fetchBinanceKlines } from "../public/src/providers.js";
 
 describe("tvCandidates", () => {
   it("USDBRL -> FX_IDC", () => assert.deepEqual(tvCandidates("USDBRL"), ["FX_IDC:USDBRL"]));
@@ -105,6 +105,23 @@ describe("quotes com scanner morto", () => {
     assert.equal(q.MELI34?.p, 10, "MELI34 sai pela Brapi: " + JSON.stringify(q.MELI34));
     assert.ok(urls.every((u) => !u.includes("/quote/,")), "nunca manda batch vírgulado: " + urls.join(" | "));
     assert.ok(urls.filter((u) => u.includes("brapi.dev")).length === 2, "1 request por símbolo");
+  });
+});
+
+describe("fetchBinanceKlines", () => {
+  it("HTML no primeiro host cai para api.binance.com", async (t) => {
+    const called = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+      const host = new URL(url).hostname;
+      called.push(host);
+      if (host === "data-api.binance.vision") {
+        return { ok: false, status: 429, statusText: "Too Many Requests", headers: { get: () => "text/html" }, text: async () => "<html>blocked</html>" };
+      }
+      return { ok: true, status: 200, statusText: "OK", headers: { get: () => "application/json" }, text: async () => JSON.stringify([[0, "1", "1", "1", "1", "1"]]) };
+    });
+    const rows = await fetchBinanceKlines("BTCUSDT", "1d", 90);
+    assert.equal(rows.length, 1);
+    assert.deepEqual(called.slice(0, 2), ["data-api.binance.vision", "api.binance.com"]);
   });
 });
 

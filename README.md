@@ -100,7 +100,7 @@ Fora de escopo agora, por desenho: `bot.js:evaluate()` devolve a **decisão pura
 |---|---|---|---|
 | Cotações (EUA, B3, BDR, cripto, ouro, câmbio) | scanner de cotações (1 POST por região) + AwesomeAPI (câmbio bid/ask) + Binance bookTicker | poll 20s | nenhum (B3 ~15 min na fonte) |
 | Tick cripto | Binance WebSocket miniTicker | ~1s (push) | nenhum |
-| Histórico cripto/ouro | Binance klines (ouro via PAXG) | — | nenhum |
+| Histórico cripto/ouro | Binance klines (ouro via PAXG); `data-api.binance.vision` + fallback `api.binance.com`, diagnóstico `historyErrors` | — | nenhum |
 | Histórico câmbio | Frankfurter (BCE) | — | D-1 |
 | Histórico B3 | Brapi (parcial sem token; EUA/BDR/IBOV só com token gratuito) | — | ~15 min |
 | Busca de símbolo e CFD (Brent/WTI/gás) | Worker (`/api/tssearch`, `/api/tsq` via Yahoo) | — | — |
