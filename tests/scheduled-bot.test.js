@@ -44,6 +44,23 @@ test("rodada server-side reusa evaluate + portfolio e registra operação simula
   assert.doesNotMatch(JSON.stringify(scheduledRobotStatus(robot)), /BRAPI|TOKEN|tok/);
 });
 
+test("history failure diagnostic", async () => {
+  const robot = newScheduledRobot();
+  robot.watch = ["BTCUSD"];
+  robot.cls.BTCUSD = "tv:BINANCE:BTCUSDT";
+  robot.cfg.markets = ["crypto"];
+  const result = await runScheduledBotRound(robot, {
+    now: NOW,
+    refreshWatchlistEnabled: false,
+    quoteProvider: async () => ({ BTCUSD: { p: 50000, cur: "USD" }, USDBRL: { p: 5, cur: "BRL" } }),
+    loadHist: async () => { throw new Error("histórico falhou"); },
+  });
+  assert.equal(result.historyErrors.length, 1);
+  assert.equal(result.historyErrors[0].sym, "BTCUSD");
+  assert.match(result.historyErrors[0].error, /histórico falhou/);
+  assert.equal(result.historyCounts.BTCUSD, undefined);
+});
+
 test("rodada sem cotação fresca não opera", async () => {
   const robot = newScheduledRobot();
   robot.watch = ["BTCUSD"];

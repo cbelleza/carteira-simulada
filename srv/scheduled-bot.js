@@ -216,12 +216,26 @@ export async function runScheduledBotRound(robot, {
     sessionStatus(sym, robot.cls[sym], new Date(now)).open &&
     (robot.sim.positions[sym] || cfg.markets.includes(marketOfSym(sym))));
   const histMap = new Map();
+  const historyErrors = [];
+  const historyEmpty = [];
+  const historyCounts = {};
   let histCursor = 0;
   await Promise.all(Array.from({ length: Math.min(4, histQueue.length) }, async () => {
     while (histCursor < histQueue.length) {
       const sym = histQueue[histCursor++];
-      try { histMap.set(sym, (await histFor(sym)) || []); }
-      catch { histMap.set(sym, null); }
+      try {
+        const bars = await histFor(sym);
+        if (!bars?.length) {
+          historyEmpty.push(sym);
+          histMap.set(sym, null);
+        } else {
+          historyCounts[sym] = bars.length;
+          histMap.set(sym, bars);
+        }
+      } catch (error) {
+        historyErrors.push({ sym, error: safeError(error) });
+        histMap.set(sym, null);
+      }
     }
   }));
 
@@ -343,7 +357,17 @@ export async function runScheduledBotRound(robot, {
     } else { ev.blocked = `Falha compra: ${result.error}`; bump(`Falha compra: ${result.error}`); }
   }
 
-  const summary = { acts, analyzed: robot.watch.length, tally, at: now };
+  const summary = {
+    acts,
+    analyzed: robot.watch.length,
+    tally,
+    at: now,
+    historyErrors,
+    historyEmpty,
+    historyCounts,
+    quoteCount: syms.filter((sym) => fetched[sym]?.p > 0).length,
+    histQueueCount: histQueue.length,
+  };
   robot.lastRound = summary;
   return summary;
 }
