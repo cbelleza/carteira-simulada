@@ -889,10 +889,15 @@ async function resetSimulation(capital) {
   watch = []; // simulação local zerada; monitor limpo
   saveWatch(watch, false);
   st.sel = undefined;
+  const serverReset = await serverRobotRequest("reset").catch(() => null);
+  if (serverReset) serverState = serverReset;
   await refreshQuotes(true);
   renderAll();
+  await renderServerRobot();
   loadChart();
-  tradeMsg("Simulação local resetada. Monitor limpo; robô server-side mantém estado.");
+  tradeMsg(serverReset
+    ? "Simulação local e robô server-side resetados. Monitor limpo; nenhuma ordem real."
+    : "Simulação local resetada; servidor indisponível — tente de novo.");
 }
 // Campo de capital: os dígitos digitados são REAIS (1000 -> R$ 1.000), não centavos.
 // Foco mostra só os dígitos (edição limpa); digitar formata ao vivo; sair aplica ",00".

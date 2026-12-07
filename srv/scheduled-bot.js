@@ -471,6 +471,13 @@ export class ScheduledRobot {
       return json(scheduledRobotStatus(robot));
     }
 
+    if (action === "reset" && req.method === "POST") {
+      const fresh = newScheduledRobot();
+      await this.write(fresh);
+      await this.ctx.storage.deleteAlarm();
+      return json(scheduledRobotStatus(fresh));
+    }
+
     return json({ error: "rota_nao_encontrada" }, 404);
   }
 

@@ -109,6 +109,36 @@ test("Durable Object agenda alarme, persiste estado e para sem guardar token", a
   assert.equal(alarmAt, null);
 });
 
+test("reset apaga carteira, histórico e alarme do servidor", async () => {
+  let stored = null;
+  let alarmAt = null;
+  const storage = {
+    get: async () => stored,
+    put: async (_key, value) => { stored = value; },
+    setAlarm: async (at) => { alarmAt = at; },
+    deleteAlarm: async () => { alarmAt = null; },
+  };
+  const robot = new ScheduledRobot({ storage }, {});
+  await robot.fetch(new Request("https://x/api/server-robot/start", { method: "POST" }));
+  stored.sim.positions.BTCUSD = { qty: 1, avgBRL: 100 };
+  stored.sim.trades.push({ id: "x", t: 1, sym: "BTCUSD", side: "buy", qty: 1, priceBRL: 100, valueBRL: 100, origin: "bot" });
+  stored.botLog.push({ t: 1, sym: "BTCUSD", action: "buy", detail: "teste" });
+  stored.runs = 7;
+
+  const reset = await robot.fetch(new Request("https://x/api/server-robot/reset", { method: "POST" }));
+  assert.equal(reset.status, 200);
+  assert.equal(stored.enabled, false);
+  assert.ok(alarmAt == null);
+  assert.deepEqual(stored.sim.positions, {});
+  assert.deepEqual(stored.sim.trades, []);
+  assert.deepEqual(stored.botLog, []);
+  assert.equal(stored.runs, 0);
+  assert.equal(stored.sim.cash, 100000);
+  const status = await reset.json();
+  assert.deepEqual(status.positions, {});
+  assert.equal(status.trades.length, 0);
+});
+
 test("um único botão inicia/para backend; scheduler local removido", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const src = await readFile(new URL("../public/src/main.js", import.meta.url), "utf8");
@@ -118,6 +148,7 @@ test("um único botão inicia/para backend; scheduler local removido", async () 
   assert.match(html, /Rodar 24\/7 no servidor \(simulado\)/);
   assert.match(src, /\$\("btn-autopilot"\)\.addEventListener\("click"[\s\S]*?serverRobotRequest\("stop"\)[\s\S]*?startServerRobot\(\)/);
   assert.match(src, /serverRobotRequest\("start", serverRobotStartPayload\(\)\)/);
+  assert.match(src, /async function resetSimulation[\s\S]*?serverRobotRequest\("reset"\)/);
   assert.doesNotMatch(src, /\$\("btn-server-autopilot"\)/);
   assert.doesNotMatch(src, /\nsetInterval\([\s\S]*?botRun\(false\)/);
   assert.doesNotMatch(src, /botRun\(false\);/);
