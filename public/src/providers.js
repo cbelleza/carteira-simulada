@@ -1,7 +1,7 @@
-// Quotes: scanner de cotações (tudo sem token, com nome+moeda). Histórico: Binance
-// (cripto), Frankfurter (câmbio), Brapi (B3 parcial sem token — várias B3 puras
-// passaram a exigir token em 10/2026; EUA/BDR/IBOV só com token).
-// Yahoo/Stooq/CNBC/Nasdaq/Investing/Bloomberg: sem CORS ou com bloqueio. Não voltar.
+// Quotes: scanner de cotações (tudo sem token, com nome+moeda). Histórico: CoinGecko
+// + Yahoo + Binance (cripto diário; Binance intraday), Frankfurter (câmbio), Brapi
+// (B3 parcial sem token — várias B3 puras passaram a exigir token em 10/2026;
+// EUA/BDR/IBOV só com token). Stooq/CNBC/Nasdaq/Investing/Bloomberg: bloqueio.
 import { TV, BN, BR, FX, AW, TV_COLS, RANGES, TV_MAP } from "./config.js";
 import { FXS } from "./symbols.js";
 import { yahooDe, CFD_NAME } from "./yahoo.js";
@@ -292,10 +292,65 @@ export function fxSeriesFromRates(rates, sym) {
 // Pura e testada: dobra a busca p/ arrastar p/ trás (teto da fonte).
 const preload2 = (n, cap) => Math.min(cap, n * 2);
 
+const COINGECKO_IDS = {
+  BTC: "bitcoin", ETH: "ethereum", BNB: "binancecoin", XRP: "ripple", SOL: "solana", TRX: "tron",
+  ZEC: "zcash", DOGE: "dogecoin", ADA: "cardano", LINK: "chainlink", PAXG: "pax-gold", GOLD: "pax-gold",
+};
+
+async function fetchCoinGeckoKlines(symbol, limit) {
+  const base = symbol.toUpperCase().replace(/(USDT|USD)$/, "");
+  const id = COINGECKO_IDS[base];
+  if (!id) throw new Error(`CoinGecko sem mapa para ${symbol}`);
+  const response = await fetch(`https://api.coingecko.com/api/v3/coins/${id}/ohlc?vs_currency=usd&days=365`, { signal: AbortSignal.timeout(15000) });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}; body=${text.slice(0, 180)}`);
+  let rows;
+  try { rows = JSON.parse(text); }
+  catch (error) { throw new Error(`HTTP ${response.status}; body=${text.slice(0, 180)}; ${error instanceof Error ? error.message : String(error)}`); }
+  if (!Array.isArray(rows)) throw new Error("resposta CoinGecko não é lista");
+  return rows
+    .filter((row) => Array.isArray(row) && row.slice(1, 5).every((value) => Number.isFinite(+value) && +value > 0))
+    .sort((a, b) => a[0] - b[0])
+    .slice(-Math.max(1, Number(limit) || 1))
+    .map(([t, o, h, l, c]) => [t, String(o), String(h), String(l), String(c), "0"]);
+}
+
+async function fetchYahooCryptoKlines(symbol, limit) {
+  const base = symbol.toUpperCase().replace(/(USDT|USD)$/, "");
+  const yahooSymbol = `${base}-USD`;
+  const response = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?range=3mo&interval=1d`, {
+    headers: { "user-agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(15000),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}; body=${text.slice(0, 180)}`);
+  let json;
+  try { json = JSON.parse(text); }
+  catch (error) { throw new Error(`HTTP ${response.status}; body=${text.slice(0, 180)}; ${error instanceof Error ? error.message : String(error)}`); }
+  const result = json?.chart?.result?.[0];
+  const timestamps = Array.isArray(result?.timestamp) ? result.timestamp : [];
+  const quote = result?.indicators?.quote?.[0] || {};
+  const rows = timestamps.map((t, i) => {
+    const c = +quote.close?.[i];
+    if (!(c > 0)) return null;
+    const o = +quote.open?.[i] > 0 ? +quote.open?.[i] : c;
+    const h = +quote.high?.[i] > 0 ? +quote.high?.[i] : c;
+    const l = +quote.low?.[i] > 0 ? +quote.low?.[i] : c;
+    return [t * 1000, String(o), String(h), String(l), String(c), String(+quote.volume?.[i] || 0)];
+  }).filter(Boolean).slice(-Math.max(1, Number(limit) || 1));
+  if (!rows.length) throw new Error(`Yahoo sem candles; chartError=${JSON.stringify(json?.chart?.error || null)}`);
+  return rows;
+}
+
 export async function fetchBinanceKlines(symbol, interval, limit) {
   const query = `klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}`;
   const bases = [BN, "https://api.binance.com/api/v3"];
   const errors = [];
+  if (interval === "1d") {
+    try { return await fetchCoinGeckoKlines(symbol, limit); }
+    catch (error) { errors.push(`coingecko: ${error instanceof Error ? error.message : String(error)}`); }
+    try { return await fetchYahooCryptoKlines(symbol, limit); }
+    catch (error) { errors.push(`yahoo: ${error instanceof Error ? error.message : String(error)}`); }
+  }
   for (const base of [...new Set(bases)]) {
     try {
       const response = await fetch(`${base}/${query}`, { signal: AbortSignal.timeout(15000) });
@@ -308,10 +363,11 @@ export async function fetchBinanceKlines(symbol, interval, limit) {
       if (!Array.isArray(parsed)) throw new Error(`HTTP ${response.status}; body não é lista; body=${text.slice(0, 180)}`);
       return parsed;
     } catch (error) {
-      errors.push(`${new URL(base).hostname}: ${error instanceof Error ? error.message : String(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      errors.push(`${new URL(base).hostname}: ${message.replace(/;.*$/, "")}`);
     }
   }
-  throw new Error(`Binance klines ${symbol} ${interval}; ${errors.join(" | ")}`.slice(0, 500));
+  throw new Error(`Binance klines ${symbol} ${interval}; ${errors.join(" | ")}`.slice(0, 1200));
 }
 
 // Lazy-load p/ trás no pan (a fonte pagina ao arrastar). Sem cache: cada ponta chama 1x.

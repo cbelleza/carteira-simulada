@@ -971,6 +971,17 @@ async function renderServerRobot() {
     if (!server.priced && Object.keys(server.positions || {}).length) parts.push("cotação parcial");
     if (server.lastError) parts.push(`erro: ${server.lastError}`);
     output.textContent = `Servidor: ${parts.join(" · ")}. Estado separado; nada de ordem real.`;
+    const round = server.lastRound || null;
+    const tally = Object.entries(round?.tally || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([key, count]) => `${count} ${key.toLowerCase()}`);
+    const historyErrors = (round?.historyErrors || []).slice(0, 3).map((entry) => `${entry.sym}: ${entry.error}`);
+    const reasonParts = [
+      `${round?.analyzed || 0} analisados`,
+      `${round?.acts || 0} operação(ões)`,
+      ...tally,
+      ...(historyErrors.length ? [`erro histórico: ${historyErrors.join(" · ")}`] : []),
+    ];
+    const reasons = $("bot-reasons");
+    if (reasons) reasons.textContent = round ? reasonParts.join(" · ") : "Aguardando primeira rodada server-side.";
     renderBotLog(server.botLog || []);
     return server;
   } catch (error) {

@@ -60,7 +60,7 @@ const money = (value) => `${value >= 0 ? "+" : "-"}R$ ${Math.abs(value).toFixed(
 function safeError(error, secret = "") {
   let message = error instanceof Error ? error.message : String(error);
   if (secret) message = message.split(secret).join("***");
-  return message.replace(/([?&](?:token|apikey|key)=)[^&\s]+/gi, "$1***").slice(0, 500);
+  return message.replace(/([?&](?:token|apikey|key)=)[^&\s]+/gi, "$1***").slice(0, 1500);
 }
 
 function mergeCfg(...configs) {

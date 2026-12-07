@@ -109,19 +109,46 @@ describe("quotes com scanner morto", () => {
 });
 
 describe("fetchBinanceKlines", () => {
-  it("HTML no primeiro host cai para api.binance.com", async (t) => {
+  it("CoinGecko diário é primeira fonte", async (t) => {
     const called = [];
     t.mock.method(globalThis, "fetch", async (url) => {
-      const host = new URL(url).hostname;
-      called.push(host);
-      if (host === "data-api.binance.vision") {
-        return { ok: false, status: 429, statusText: "Too Many Requests", headers: { get: () => "text/html" }, text: async () => "<html>blocked</html>" };
-      }
+      const parsed = new URL(url);
+      called.push(parsed.hostname);
+      return { ok: true, status: 200, statusText: "OK", headers: { get: () => "application/json" }, text: async () => JSON.stringify([[0, 1, 2, 0.5, 1.5]]) };
+    });
+    const rows = await fetchBinanceKlines("BTCUSDT", "1d", 90);
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0], [0, "1", "2", "0.5", "1.5", "0"]);
+    assert.deepEqual(called, ["api.coingecko.com"]);
+  });
+
+  it("CoinGecko falha cai para Yahoo diário", async (t) => {
+    const called = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+      const parsed = new URL(url);
+      called.push(parsed.hostname);
+      if (parsed.hostname === "api.coingecko.com") return { ok: false, status: 429, statusText: "Too Many Requests", headers: { get: () => "application/json" }, text: async () => "{}" };
+      const payload = { chart: { result: [{ timestamp: [0], indicators: { quote: [{ open: [1], high: [2], low: [0.5], close: [1.5], volume: [10] }] } }] } };
+      return { ok: true, status: 200, statusText: "OK", headers: { get: () => "application/json" }, text: async () => JSON.stringify(payload) };
+    });
+    const rows = await fetchBinanceKlines("BTCUSDT", "1d", 90);
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0], [0, "1", "2", "0.5", "1.5", "10"]);
+    assert.deepEqual(called.slice(0, 2), ["api.coingecko.com", "query1.finance.yahoo.com"]);
+  });
+
+  it("CoinGecko + Yahoo bloqueados, Binance first falls back api.binance.com", async (t) => {
+    const called = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+      const parsed = new URL(url);
+      called.push(parsed.hostname);
+      if (parsed.hostname === "api.coingecko.com" || parsed.hostname.startsWith("query1")) return { ok: false, status: 403, statusText: "Forbidden", headers: { get: () => "text/html" }, text: async () => "<html>blocked</html>" };
+      if (parsed.hostname === "data-api.binance.vision") return { ok: false, status: 429, statusText: "Too Many Requests", headers: { get: () => "text/html" }, text: async () => "<html>blocked</html>" };
       return { ok: true, status: 200, statusText: "OK", headers: { get: () => "application/json" }, text: async () => JSON.stringify([[0, "1", "1", "1", "1", "1"]]) };
     });
     const rows = await fetchBinanceKlines("BTCUSDT", "1d", 90);
     assert.equal(rows.length, 1);
-    assert.deepEqual(called.slice(0, 2), ["data-api.binance.vision", "api.binance.com"]);
+    assert.ok(called.includes("api.binance.com"));
   });
 });
 
