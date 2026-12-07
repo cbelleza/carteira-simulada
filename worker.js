@@ -1,5 +1,5 @@
 // Carteira Simulada — Worker: frontend estático (dist/) + API mínima de mercado.
-// Sem D1, sem login. Robô localStorage + robô 24/7 simulado em Durable Object.
+// Sem D1, sem login. Carteira/monitor local + robô 24/7 simulado em Durable Object.
 // O Worker existe só p/ o que o browser não alcança: busca de símbolos
 // TradingView (/api/tssearch) e cotação/histórico CFD via Yahoo (/api/tsq),
 // mesma divisão do trading-stock. Brapi no navegador é token do usuário; robô

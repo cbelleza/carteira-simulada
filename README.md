@@ -1,6 +1,6 @@
 # Carteira Simulada — monitor, compra/venda fictícia e robô por regras
 
-Paper trading no navegador: acompanhe cripto, B3 e EUA ao vivo (fontes gratuitas do `trading-stock`), opere com **saldo fictício de R$ 100.000** e deixe um robô simulado comprar/vender sozinho pelas regras abaixo. Robô local fica em `localStorage`; robô 24/7 opcional no servidor tem estado separado. Sem login, sem D1, sem ordem real, sem chave de corretora. Conteúdo educacional, sem recomendação de investimento e sem garantia de lucro. Para operar outro ativo, clique na linha do monitor ou escolha no seletor **Ativo** do painel Operar.
+Paper trading no navegador + robô 24/7 no servidor: acompanhe cripto, B3 e EUA ao vivo (fontes gratuitas do `trading-stock`), opere com **saldo fictício de R$ 100.000** e deixe um robô simulado comprar/vender sozinho pelas regras abaixo. Carteira/monitor local fica em `localStorage`; robô automático server-side tem conta própria. **Um botão inicia/para job no backend.** Sem login, sem D1, sem ordem real, sem chave de corretora. Conteúdo educacional, sem recomendação de investimento e sem garantia de lucro. Para operar outro ativo, clique na linha do monitor ou escolha no seletor **Ativo** do painel Operar.
 
 ## Executar
 
@@ -34,7 +34,7 @@ Cada linha do monitor traz um minigráfico dos últimos preços recebidos (até 
 
 ## O robô simulado
 
-Desligado por padrão. Ligado, ele roda a cada intervalo configurado (padrão 15s) sobre a watchlist inteira. Em **Ajustes → Estratégia** escolha **Tendência (diário)** (histórico de 3M) ou **Intraday (15m)** (histórico de 1D, velas de 15m, com preset de stop 1,5%, alvo 3% e vol. máx. 1% — todos editáveis depois). Acelerar a rodada não muda o sinal: MM9/MM21 e retorno 20b vêm de velas diárias, então movimentos curtos de preço seguem sem gerar entrada. Só opera no simulador, com cotação fresca, e registra cada operação no painel e no histórico (origem “Robô”). Use o botão **Ativar autopiloto (simulado)** no painel do robô — é o único controle de ligar/desligar. Ele liga as regras, roda uma rodada imediata e compra/vende sozinho com as cotações do momento. Ou abra `http://localhost:5173/?auto=1` para ligar na carga. A configuração fica salva, então continua ligado nas próximas visitas. Sem o botão/parâmetro, segue desligado. A cada rodada, o status traz um resumo como “22 analisados · 15 pregão fechado · 5 sem sinal de entrada”; os motivos por ativo ficam em **Ajustes → Diagnóstico por ativo** (regime, MM9/MM21, retorno 20b, RSI, volatilidade, motivo e bloqueio); os melhores sinais ficam em **Melhores sinais agora**.
+Desligado por padrão. O **único botão automático** é **Rodar 24/7 no servidor (simulado)**; quando clicado, o frontend chama `POST /api/server-robot/start`, e o backend `ScheduledRobot` gerencia rodadas; **Parar robô no servidor** chama `stop`. Rodada = intervalo configurado (**piso server 60s**; local padrão 15s não é usado) sobre watchlist; `market`, `watch`, `cls`, `cfg`, `intervalSec` são enviados ao iniciar. Em **Ajustes → Estratégia** escolha **Tendência (diário)** (histórico de 3M) ou **Intraday (15m)** (histórico de 1D, velas de 15m, com preset de stop 1,5%, alvo 3% e vol. máx. 1% — todos editáveis depois). Acelerar a rodada não muda o sinal: MM9/MM21 e retorno 20b vêm de velas diárias, então movimentos curtos de preço seguem sem gerar entrada. Só opera no simulador, com cotação fresca, e registra cada operação. Ou abra `http://localhost:5173/?auto=1`. `enabled`, carteira server-side, operações e P&L persistem; `stop` só cancela próximas rodadas, não apaga histórico. Sem botão/parâmetro, segue desligado. Sem sync com carteira `localStorage`.
 
 **Entrada** (sem posição no ativo), tudo junto:
 
@@ -69,9 +69,9 @@ Estratégia de tendência/momentum simples: ela apanha em mercado lateral e em r
 
 ### Rodar 24/7 no servidor (simulado)
 
-Botão **Rodar 24/7 no servidor (simulado)** inicia uma instância **global separada** no `ScheduledRobot` (Cloudflare Durable Object). Continua sem browser e sem ordem real; não lê nem altera a carteira `localStorage`; primeira conta server-side começa em **R$ 100.000**. Config, mercado, watchlist inicial e `cls` são copiados ao iniciar; depois o servidor recompõe watchlist a cada 5 min. Pare com **Parar robô no servidor**. A conta é compartilhada porque não há login.
+O mesmo botão **Rodar 24/7 no servidor (simulado)** inicia uma instância **global separada** no `ScheduledRobot` (Cloudflare Durable Object). Continua sem browser e sem ordem real; não lê nem altera a carteira `localStorage`; primeira conta server-side começa em **R$ 100.000**. Config, mercado, watchlist inicial e `cls` são copiados ao iniciar; depois o servidor recompõe watchlist a cada 5 min. Pare com **Parar robô no servidor**. A conta é compartilhada porque não há login.
 
-Mesma `evaluate()`, `orderSells`/`orderBuys`, `portfolio`, regras de pregão, cotação fresca, histórico, stop/alvo, short, top-up, caps, custos e watchlist. **Piso server-side: rodada a cada 60s** (o robô local permite 15s); agendamento Cloudflare + alarmes Durable Object, não GitHub. Estado persiste em Durable Object; uma rodada é aplicada só se toda ela termina. Resultado `totalPnl`, `realized`, `unrealized`, `equity`, `initialCash`, `runs`, operações e `lastError`; `priced=false` = marcação incompleta.
+Mesma `evaluate()`, `orderSells`/`orderBuys`, `portfolio`, regras de pregão, cotação fresca, histórico, stop/alvo, short, top-up, caps, custos e watchlist. **Piso server-side: rodada a cada 60s**; agendamento Cloudflare + alarmes Durable Object, não GitHub. Estado persiste em Durable Object; uma rodada é aplicada só se toda ela termina. Resultado `totalPnl`, `realized`, `unrealized`, `equity`, `initialCash`, `runs`, operações e `lastError`; `priced=false` = marcação incompleta.
 
 API:
 - `GET /api/server-robot` → status;
@@ -112,7 +112,7 @@ Token Brapi gratuito (opcional, [brapi.dev](https://brapi.dev)): cole no campo �
 ```text
 public/index.html          # shell (ids da UI) — sem lógica
 public/styles.css          # layout, cards, tabelas
-public/src/main.js         # UI, polling, execução manual e loop do robô
+public/src/main.js         # UI, polling, execução manual e controle robô server-side
 public/src/portfolio.js    # PURO: saldo/posições/preço médio/P&L em BRL
 public/src/bot.js          # PURO: indicadores + evaluate() (decisão do robô)
 public/src/providers.js    # quotes/hist (herdado do trading-stock)
@@ -144,4 +144,4 @@ O CI valida em Pull Requests e publica em pushes para `master` quando `CLOUDFLAR
 - Histórico gratuito limita ranges longos (Brapi free: teto ~3M em vários casos, avisado no gráfico).
 - Sem token Brapi, gráfico de EUA/BDR/IBOV não carrega (cotação sim).
 - Robô usa barras do histórico (1D no 3M p/ B3/Binance 1d) — decisão por rodada, não tick a tick.
-- Robô local: dados e símbolos ficam no navegador; trocar de aparelho/browser não sincroniza. Robô 24/7 server-side tem estado próprio no Cloudflare, não sincroniza com `localStorage`.
+- Carteira/monitor local: dados e símbolos ficam no navegador; trocar de aparelho/browser não sincroniza. Robô 24/7 server-side tem estado próprio no Cloudflare, não sincroniza com `localStorage`.

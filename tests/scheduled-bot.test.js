@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { newState } from "../public/src/portfolio.js";
 import {
   ScheduledRobot,
@@ -85,4 +86,18 @@ test("Durable Object agenda alarme, persiste estado e para sem guardar token", a
   assert.equal(stop.status, 200);
   assert.equal(stored.enabled, false);
   assert.equal(alarmAt, null);
+});
+
+test("um único botão inicia/para backend; scheduler local removido", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const src = await readFile(new URL("../public/src/main.js", import.meta.url), "utf8");
+  assert.equal((html.match(/id="btn-autopilot"/g) || []).length, 1);
+  assert.doesNotMatch(html, /btn-server-autopilot/);
+  assert.doesNotMatch(html, /Ativar autopiloto \(simulado\)/);
+  assert.match(html, /Rodar 24\/7 no servidor \(simulado\)/);
+  assert.match(src, /\$\("btn-autopilot"\)\.addEventListener\("click"[\s\S]*?serverRobotRequest\("stop"\)[\s\S]*?startServerRobot\(\)/);
+  assert.match(src, /serverRobotRequest\("start", serverRobotStartPayload\(\)\)/);
+  assert.doesNotMatch(src, /\$\("btn-server-autopilot"\)/);
+  assert.doesNotMatch(src, /\nsetInterval\([\s\S]*?botRun\(false\)/);
+  assert.doesNotMatch(src, /botRun\(false\);/);
 });

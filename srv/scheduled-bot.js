@@ -1,4 +1,4 @@
-// Robô simulado server-side. Estado separado do robô localStorage no navegador.
+// Robô simulado server-side. Estado separado da carteira/monitor localStorage no navegador.
 import { json } from "./http.js";
 import {
   BOT_MODES,

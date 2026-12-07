@@ -9,7 +9,7 @@ import { buyByValue, sellQty, valuation, priceBRL, currencyOf, newState, MIN_ORD
 import { evaluate, reasonBucket, modePreset, BOT_MODES, DEFAULT_BOT_CFG, orderBuys, orderSells } from "./bot.js";
 import { sessionStatus, marketOf, normalizeMarkets, marketsForChoice, choiceForMarkets, MARKET_LABELS } from "./market.js";
 import { loadState, saveState, loadWatch, loadWatchAuto, saveWatch, loadCls, saveCls, loadBotCfg, saveBotCfg, safeBotConfig, loadBotLog, saveBotLog, loadTok, saveTok, loadCapital, saveCapital } from "./store.js";
-import { discoverWatchlist, composeWatchlist, WATCH_PRESETS, universeFor } from "./discovery.js";
+import { WATCH_PRESETS, universeFor } from "./discovery.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -349,9 +349,9 @@ function renderOpp() {
 }
 
 const BOT_ACTION_LABEL = { buy: "comprou", sell: "vendeu", short: "vendeu a descoberto", cover: "cobriu" };
-function renderBotLog() {
-  $("bot-log").innerHTML = botLog.length
-    ? [...botLog].reverse().map((l) => `<li><span class="muted">${timeStr(l.t)}</span> <strong>${esc(l.sym)}</strong> ${BOT_ACTION_LABEL[l.action] || l.action} · ${esc(l.detail || "")}</li>`).join("")
+function renderBotLog(entries = botLog) {
+  $("bot-log").innerHTML = entries.length
+    ? [...entries].reverse().map((l) => `<li><span class="muted">${timeStr(l.t)}</span> <strong>${esc(l.sym)}</strong> ${BOT_ACTION_LABEL[l.action] || l.action} · ${esc(l.detail || "")}</li>`).join("")
     : `<li class="muted">Sem operações do robô ainda.</li>`;
 }
 
@@ -507,14 +507,11 @@ function readCfg() {
 }
 function paintMarkets() {
   const preset = WATCH_PRESETS[universeFor($("cfg-market").value)] || WATCH_PRESETS.all;
-  $("market-hint").textContent = `${preset.label}: o autopiloto remonta o monitor com as maiores oportunidades desse mercado ao ligar.`;
+  $("market-hint").textContent = `${preset.label}: robô server-side monta e recompõe carteira recomendada ao iniciar; recomposição a cada 5 min.`;
   paintAutopilot();
 }
 function paintAutopilot() {
-  const on = !!botCfg.enabled;
-  const b = $("btn-autopilot");
-  b.setAttribute("aria-pressed", String(on));
-  b.textContent = on ? "Desativar autopiloto" : "Ativar autopiloto (simulado)";
+  renderServerRobot();
 }
 function fillCfg() {
   $("cfg-mode").value = botCfg.mode;
@@ -526,7 +523,7 @@ function fillCfg() {
   $("cfg-vol").value = botCfg.maxVolPct;
   $("cfg-robot-budget").value = botCfg.robotBudgetPct ?? DEFAULT_BOT_CFG.robotBudgetPct;
   $("cfg-market").value = choiceForMarkets(botCfg.markets);
-  $("bot-status").textContent = botCfg.enabled ? "Autopiloto ligado — rodadas automáticas ativas." : "Autopiloto desligado — nenhuma ordem nova.";
+  $("bot-status").textContent = "Robô server-side 24/7 (simulado); estado separado do navegador.";
   paintMarkets();
   paintAutopilot();
 }
@@ -853,26 +850,13 @@ async function resetSimulation(capital) {
   saveBotCfg(botCfg);
   fillCfg();
   renderBotLog();
-  if (botCfg.enabled) {
-    tradeMsg("Resetado. Buscando oportunidades no mercado…");
-    if (await refreshWatchlist()) tradeMsg(`Simulação resetada · ${watch.length} ativos no monitor.`);
-    else tradeMsg("Simulação resetada. Descoberta indisponível; monitor mantido.");
-    await refreshQuotes(true);
-    renderAll();
-    loadChart();
-    st.nextBotAt = Date.now() + (botCfg.intervalSec || 15) * 1000; // reset limpo; robô reinicia, não opera no mesmo instante
-    tradeMsg(watch.length
-      ? `Simulação resetada · ${watch.length} ativos no monitor · robô em Tendência, sem top-up/short; primeira rodada na próxima cadência.`
-      : `Simulação resetada. Nenhum ativo carregado; descoberta indisponível ou monitor vazio. Adicione na mão.`);
-  } else {
-    watch = []; // robô parado + simulação zerada = monitor limpo
-    saveWatch(watch, false);
-    st.sel = undefined;
-    await refreshQuotes(true);
-    renderAll();
-    loadChart();
-    tradeMsg("Simulação resetada. Monitor limpo — ligue o autopiloto para montar a carteira.");
-  }
+  watch = []; // simulação local zerada; monitor limpo
+  saveWatch(watch, false);
+  st.sel = undefined;
+  await refreshQuotes(true);
+  renderAll();
+  loadChart();
+  tradeMsg("Simulação local resetada. Monitor limpo; robô server-side mantém estado.");
 }
 // Campo de capital: os dígitos digitados são REAIS (1000 -> R$ 1.000), não centavos.
 // Foco mostra só os dígitos (edição limpa); digitar formata ao vivo; sair aplica ",00".
@@ -952,59 +936,11 @@ $("cfg-mode").addEventListener("change", () => {
   saveBotCfg(botCfg);
   $("bot-status").textContent = `Estratégia: ${preset.label} — stop ${preset.stopPct}%, alvo ${preset.takePct}%, vol. máx. ${preset.maxVolPct}%.`;
 });
-$("cfg-market").addEventListener("change", async () => {
+$("cfg-market").addEventListener("change", () => {
   botCfg = readCfg();
   saveBotCfg(botCfg);
   paintMarkets();
-  if (botCfg.enabled) { // trocar a carteira com o robô ligado já recompõe na hora
-    $("bot-status").textContent = `Carteira ${WATCH_PRESETS[universeFor($("cfg-market").value)].label}: atualizando…`;
-    if (await refreshWatchlist()) await refreshQuotes(true);
-    renderAll();
-    $("bot-status").textContent = `Carteira ${WATCH_PRESETS[universeFor($("cfg-market").value)].label}: ${watch.length} ativos · aguardando próxima rodada.`;
-  }
 });
-// Recompõe o monitor com as melhores oportunidades do mercado; posições ficam.
-async function refreshWatchlist() {
-  const next = await discoverWatchlist($("cfg-market").value);
-  if (!next?.length) return false;
-  const composed = composeWatchlist(next.map(norm), sim.positions);
-  if (composed.length === watch.length && composed.every((s, i) => s === watch[i])) return false;
-  for (const s of watch) if (!composed.includes(s)) delete st.lastEvals[s];
-  watch = composed;
-  if (!watch.includes(st.sel)) st.sel = watch[0];
-  saveWatch(watch, true);
-  wsConnect();
-  return true;
-}
-
-$("btn-autopilot").addEventListener("click", async () => {
-  botCfg.enabled = !botCfg.enabled;
-  saveBotCfg(botCfg);
-  paintAutopilot();
-  if (!botCfg.enabled) {
-    st.nextBotAt = Infinity;
-    watch = Object.keys(sim.positions).map(norm); // sem robô e sem posição = monitor limpo
-    saveWatch(watch, false);
-    st.sel = watch[0];
-    renderAll();
-    wsConnect();
-    $("bot-status").textContent = "Autopiloto desligado — monitor limpo (sem posição aberta).";
-    return;
-  }
-  // ligar = remontar o monitor com a carteira recomendada antes da primeira rodada
-  $("bot-status").textContent = `Montando carteira ${WATCH_PRESETS[universeFor($("cfg-market").value)].label}…`;
-  if (await refreshWatchlist()) {
-    $("bot-status").textContent = `Carteira ${WATCH_PRESETS[universeFor($("cfg-market").value)].label}: ${watch.length} ativos · primeira rodada a seguir.`;
-  } else {
-    $("bot-status").textContent = "Carteira recomendada indisponível — usando o monitor atual.";
-  }
-  await refreshQuotes(true);
-  renderAll();
-  loadChart();
-  st.nextBotAt = Date.now();
-  botRun(false);
-});
-
 async function serverRobotRequest(action = "status", body = {}) {
   const response = await fetch(action === "status" ? "/api/server-robot" : `/api/server-robot/${action}`, {
     method: action === "status" ? "GET" : "POST",
@@ -1017,11 +953,12 @@ async function serverRobotRequest(action = "status", body = {}) {
 }
 
 async function renderServerRobot() {
-  const button = $("btn-server-autopilot");
+  const button = $("btn-autopilot");
   const output = $("server-bot-status");
   if (!button || !output) return null;
   try {
     const server = await serverRobotRequest();
+    botCfg.enabled = server.enabled === true;
     button.setAttribute("aria-pressed", String(server.enabled));
     button.textContent = server.enabled ? "Parar robô no servidor" : "Rodar 24/7 no servidor (simulado)";
     const parts = [
@@ -1034,6 +971,7 @@ async function renderServerRobot() {
     if (!server.priced && Object.keys(server.positions || {}).length) parts.push("cotação parcial");
     if (server.lastError) parts.push(`erro: ${server.lastError}`);
     output.textContent = `Servidor: ${parts.join(" · ")}. Estado separado; nada de ordem real.`;
+    renderBotLog(server.botLog || []);
     return server;
   } catch (error) {
     output.textContent = `Servidor indisponível: ${error instanceof Error ? error.message : String(error)}`;
@@ -1041,41 +979,34 @@ async function renderServerRobot() {
   }
 }
 
-$("btn-server-autopilot").addEventListener("click", async () => {
+function serverRobotStartPayload() {
+  const cfg = readCfg();
+  return {
+    cfg: { ...cfg, intervalSec: Math.max(60, Number(cfg.intervalSec) || 60) },
+    market: $("cfg-market").value,
+    watch,
+    cls: st.cls,
+  };
+}
+
+async function startServerRobot() {
+  await serverRobotRequest("start", serverRobotStartPayload());
+}
+
+$("btn-autopilot").addEventListener("click", async () => {
   const current = await serverRobotRequest().catch(() => null);
-  if (current?.enabled) {
-    await serverRobotRequest("stop").catch(() => {});
-  } else {
-    const cfg = readCfg();
-    await serverRobotRequest("start", {
-      cfg: { ...cfg, intervalSec: Math.max(60, Number(cfg.intervalSec) || 60) },
-      market: $("cfg-market").value,
-      watch,
-      cls: st.cls,
-    }).catch((error) => {
-      $("server-bot-status").textContent = `Servidor indisponível: ${error instanceof Error ? error.message : String(error)}`;
-    });
-  }
+  if (current?.enabled) await serverRobotRequest("stop").catch(() => {});
+  else await startServerRobot().catch((error) => {
+    $("server-bot-status").textContent = `Servidor indisponível: ${error instanceof Error ? error.message : String(error)}`;
+  });
   await renderServerRobot();
 });
 
-setInterval(async () => {
-  if (!botCfg.enabled || document.hidden) return;
-  if (await refreshWatchlist()) {
-    await refreshQuotes(true);
-    renderAll();
-  }
-}, 5 * 60 * 1000); // carteira acompanha o mercado a cada 5 min, sem mexer em posições
-
 // ---------- boot ----------
 fillCfg();
-// Opt-in explícito pela URL: liga ao abrir, sem clicar. Padrão segue desligado.
+// Opt-in explícito pela URL: inicia robô server-side ao abrir. Padrão desligado.
 if (new URLSearchParams(location.search).get("auto") === "1") {
-  botCfg.enabled = true;
-  saveBotCfg(botCfg);
-  st.nextBotAt = Date.now();
-  $("bot-status").textContent = "Modo automático ligado — primeira rodada a seguir.";
-  paintAutopilot();
+  await startServerRobot().catch(() => {});
 }
 renderBotLog();
 paintCapital();
@@ -1083,9 +1014,6 @@ renderAll();
 await refreshQuotes(true);
 loadChart();
 setInterval(() => { if (!document.hidden) refreshQuotes(); }, 20000);
-setInterval(() => {
-  if (botCfg.enabled && Date.now() >= st.nextBotAt) botRun(false);
-}, 1000);
 setInterval(() => renderServerRobot(), 15000);
 renderServerRobot();
 document.addEventListener("visibilitychange", () => {
