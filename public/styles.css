@@ -111,6 +111,11 @@ button.autopilot[aria-pressed="true"]::before { background: currentColor; }
   max-width: 1328px; margin: 10px auto 0; background: var(--warn-bg);
   border: 1px solid var(--warn-line); border-radius: 9px; padding: 8px 12px; font-size: 13px;
 }
+.view-bar {
+  max-width: 1328px; margin: 10px auto 0; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 12px; font-size: 13px;
+}
+.view-bar label { display: inline-flex; align-items: center; gap: 4px; }
 
 .layout {
   display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px;

@@ -40,6 +40,8 @@ let sim = loadState();
 let watch = loadWatch();
 let botCfg = loadBotCfg();
 let botLog = loadBotLog();
+let serverState = null;
+let portfolioView = "server"; // tabela mostra a carteira do robô; "local" mostra operações manuais
 const simCosts = () => ({ spreadPct: botCfg.spreadPct ?? 0, slippagePct: botCfg.slippagePct ?? 0, feePct: botCfg.feePct ?? 0 });
 // Robô desligado + carteira montada automaticamente = monitor limpo (só posições abertas).
 // Lista adicionada à mão não é apagada ao recarregar.
@@ -209,12 +211,40 @@ function selectionInside(el) {
   const node = sel.anchorNode;
   return !!(node && el.contains(node.nodeType === 1 ? node : node.parentElement));
 }
+function showLocalPortfolio() {
+  portfolioView = "local";
+  const input = document.querySelector('input[name="portfolio-view"][value="local"]');
+  if (input) input.checked = true;
+}
+
+function activeView() {
+  const s = portfolioView === "server" ? serverState : null;
+  if (!s) return {
+    server: false, sim, prices: pricesBRL(), quotes: st.quotes, evals: st.lastEvals,
+    watch, cls: st.cls, tickAt: st.tickAt, tickDir: st.tickDir, costs: simCosts(),
+  };
+  return {
+    server: true,
+    sim: { ...s, positions: s.positions || {}, trades: s.trades || [] },
+    prices: s.prices || {},
+    quotes: s.quotes || {},
+    evals: s.lastEvals || {},
+    watch: s.watch || [],
+    cls: s.cls || {},
+    tickAt: {},
+    tickDir: {},
+    costs: s.costs || {},
+  };
+}
+
 function renderAll() {
-  const prices = pricesBRL();
-  const val = valuation(sim, prices, simCosts());
+  const view = activeView();
+  const prices = view.prices;
+  const val = valuation(view.sim, prices, view.costs);
   st.val = val;
-  $("watch-count").textContent = `${watch.length} ativo${watch.length === 1 ? "" : "s"}`;
-  $("watch-empty").hidden = watch.length > 0;
+  $("watch-count").textContent = `${view.watch.length} ativo${view.watch.length === 1 ? "" : "s"}`;
+  $("watch-empty").hidden = view.watch.length > 0;
+  $("portfolio-origin").textContent = view.server ? "Carteira do servidor (simulada)" : "Carteira local (simulada)";
 
   const freeCash = val.equity - val.committed; // patrimônio − valor investido em posições (a custo)
   $("k-cash").textContent = fmtBRL(freeCash);
@@ -228,23 +258,23 @@ function renderAll() {
   $("unpriced").hidden = val.priced;
 
   // Monitor
-  if (!selectionInside($("watch-body"))) $("watch-body").innerHTML = watch.map((s) => {
-    const q = st.quotes[s];
+  if (!selectionInside($("watch-body"))) $("watch-body").innerHTML = view.watch.map((s) => {
+    const q = view.quotes[s];
     const pb = prices[s];
-    const pos = sim.positions[s];
+    const pos = view.sim.positions[s];
     const posPnl = pos && pb != null ? (pb - pos.avgBRL) * pos.qty : null;
     const posTxt = pos
       ? `${fmtQty(Math.abs(pos.qty))}<span class="sym-sub">${posPnl != null ? `<span class="${posPnl >= 0 ? "up" : "dn"}">${signedBRL(posPnl)}</span>` : "sem preço"}</span>`
       : "—";
-    const ev = st.lastEvals[s];
+    const ev = view.evals[s];
     const sig = ev && ev.score != null
       ? `<span class="score-chip ${ev.score >= 8 ? "up" : ev.score <= -8 ? "dn" : ""}">${ev.score > 0 ? "+" : ""}${fmt(ev.score, 0)}<small>${trendLabel(ev)}</small></span>`
       : "—";
-    const sess = sessionStatus(s, st.cls[s]);
+    const sess = sessionStatus(s, view.cls[s]);
     const mini = sparkFor(s);
-    const age = Date.now() - (st.tickAt[s] || 0);
+    const age = Date.now() - (view.tickAt[s] || 0);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const tick = age < 900 ? (st.tickDir[s] > 0 ? " tick-up" : " tick-down") : "";
+    const tick = age < 900 ? (view.tickDir[s] > 0 ? " tick-up" : " tick-down") : "";
     const staticTick = reduced && tick ? `${tick}-static` : "";
     const tickStyle = tick && !reduced ? ` style="animation-delay:-${Math.round(age)}ms"` : "";
     const pc = q?.pc;
@@ -275,7 +305,7 @@ function renderAll() {
   </tr>`).join("");
 
   // Histórico (mais recentes primeiro)
-  const trades = [...sim.trades].reverse().slice(0, 30);
+  const trades = [...(view.sim.trades || [])].reverse().slice(0, 30);
   $("trades-empty").hidden = trades.length > 0;
   if (!selectionInside($("trades-body"))) $("trades-body").innerHTML = trades.map((t) => `<tr>
     <td>${dateTimeStr(t.t)}</td>
@@ -289,9 +319,9 @@ function renderAll() {
   </tr>`).join("");
 
   renderTradePicker();
-  renderTradePanel(prices);
-  renderScan();
-  renderOpp();
+  renderTradePanel(pricesBRL()); // operação manual continua na carteira local
+  renderScan(view);
+  renderOpp(view);
 }
 
 function renderTradePanel(prices = pricesBRL()) {
@@ -314,13 +344,13 @@ function renderTradePanel(prices = pricesBRL()) {
   $("btn-sell").disabled = !canTrade || !sim.positions[s] || shortPos;
 }
 
-function renderScan() {
+function renderScan(view = activeView()) {
   const body = $("scan-body");
   if (!body) return;
   const diag = (v, d = 1) => (v == null || !Number.isFinite(v) ? "—" : F(v, d));
-  if (!watch.length) { body.innerHTML = `<tr><td colspan="8" class="muted">Monitor vazio.</td></tr>`; return; }
-  body.innerHTML = watch.map((sym) => {
-    const ev = st.lastEvals[sym] || {};
+  if (!view.watch.length) { body.innerHTML = `<tr><td colspan="8" class="muted">Monitor vazio.</td></tr>`; return; }
+  body.innerHTML = view.watch.map((sym) => {
+    const ev = view.evals[sym] || {};
     const i = ev.indicators || {};
     const regime = i.regime === "up" ? "alta" : i.regime === "down" ? "baixa" : "—";
     const reason = esc(ev.reason || "sem rodada ainda");
@@ -338,8 +368,8 @@ function renderScan() {
   }).join("");
 }
 
-function renderOpp() {
-  const top = Object.entries(st.lastEvals)
+function renderOpp(view = activeView()) {
+  const top = Object.entries(view.evals)
     .filter(([, e]) => e.score != null)
     .sort((a, b) => Math.abs(b[1].score) - Math.abs(a[1].score)) // força do sinal: short (score negativo) também aparece
     .slice(0, 5);
@@ -435,6 +465,7 @@ function execBuy() {
   const r = buyByValue(sim, s, value, pb, { cur: currencyOf(s, q), at: Date.now() }, simCosts());
   if (!r.ok) return tradeMsg(ERR_MSG[r.error] || r.error, true);
   saveState(sim);
+  showLocalPortfolio();
   renderAll();
   tradeMsg(`Compra simulada: ${fmtQty(r.trade.qty)} ${s} por ${fmtBRL(r.trade.valueBRL)} @ ${fmtBRL(pb)}.`);
 }
@@ -451,6 +482,7 @@ function sellAll(sym) {
   const r = sellQty(sim, s, pos.qty, pb, { cur: currencyOf(s, q), at: Date.now() }, simCosts());
   if (!r.ok) return tradeMsg(ERR_MSG[r.error] || r.error, true);
   saveState(sim);
+  showLocalPortfolio();
   renderAll();
   tradeMsg(`Venda simulada: ${fmtQty(r.trade.qty)} ${s} por ${fmtBRL(r.trade.valueBRL)} · resultado ${signedBRL(r.trade.realizedBRL)}.`);
 }
@@ -467,6 +499,7 @@ function coverAll(sym) {
   const r = coverShortQty(sim, s, -pos.qty, pb, { cur: currencyOf(s, q), at: Date.now() }, simCosts());
   if (!r.ok) return tradeMsg(ERR_MSG[r.error] || r.error, true);
   saveState(sim);
+  showLocalPortfolio();
   renderAll();
   tradeMsg(`Short coberto: ${fmtQty(r.trade.qty)} ${s} @ ${fmtBRL(pb)} · resultado ${signedBRL(r.trade.realizedBRL)}.`);
 }
@@ -480,6 +513,7 @@ function execSell() {
   const r = sellQty(sim, s, parseNum($("sell-qty").value), pb, { cur: currencyOf(s, q), at: Date.now() }, simCosts());
   if (!r.ok) return tradeMsg(ERR_MSG[r.error] || r.error, true);
   saveState(sim);
+  showLocalPortfolio();
   renderAll();
   tradeMsg(`Venda simulada: ${fmtQty(r.trade.qty)} ${s} por ${fmtBRL(r.trade.valueBRL)} · resultado ${signedBRL(r.trade.realizedBRL)}.`);
 }
@@ -678,6 +712,7 @@ async function botRun(manual = false) {
       } else { ev.blocked = `Falha compra: ${r.error}`; bump(`Falha compra: ${r.error}`); } // diagnóstico: ação gerada mas execução recusada
     }
     saveState(sim);
+    showLocalPortfolio();
     renderAll();
     st.nextBotAt = Date.now() + cfg.intervalSec * 1000;
     $("bot-status").textContent = `Última rodada ${timeStr(Date.now())} · ${acts} operação(ões)${cfg.enabled ? ` · próxima em ${cfg.intervalSec}s` : ""}`;
@@ -775,6 +810,7 @@ function addTo(sym, pct = 10) {
   const r = buyByValue(sim, s, Math.min(value, sim.cash), pb, { cur: currencyOf(s, q), at: Date.now() }, simCosts());
   if (!r.ok) { tradeMsg(ERR_MSG[r.error] || r.error, true); return false; }
   saveState(sim);
+  showLocalPortfolio();
   renderAll();
   const aviso = v.warnings.length ? ` ⚠ (${v.warnings.join("; ")})` : "";
   tradeMsg(`Aumentado +${pct}%: +${fmtBRL(r.trade.valueBRL)} em ${s} · ${fmtQty(r.trade.qty)} @ ${fmtBRL(pb)}.${aviso}`);
@@ -941,6 +977,13 @@ $("cfg-market").addEventListener("change", () => {
   saveBotCfg(botCfg);
   paintMarkets();
 });
+document.querySelectorAll('input[name="portfolio-view"]').forEach((input) => {
+  input.addEventListener("change", () => {
+    if (!input.checked) return;
+    portfolioView = input.value;
+    renderAll();
+  });
+});
 async function serverRobotRequest(action = "status", body = {}) {
   const response = await fetch(action === "status" ? "/api/server-robot" : `/api/server-robot/${action}`, {
     method: action === "status" ? "GET" : "POST",
@@ -958,6 +1001,7 @@ async function renderServerRobot() {
   if (!button || !output) return null;
   try {
     const server = await serverRobotRequest();
+    serverState = server;
     botCfg.enabled = server.enabled === true;
     button.setAttribute("aria-pressed", String(server.enabled));
     button.textContent = server.enabled ? "Parar robô no servidor" : "Rodar 24/7 no servidor (simulado)";
@@ -965,24 +1009,30 @@ async function renderServerRobot() {
       server.enabled ? "Rodando" : "Parado",
       `P&L ${fmtBRL(server.totalPnl || 0)}`,
       `equity ${fmtBRL(server.equity || 0)}`,
+      `${Object.keys(server.positions || {}).length} posição(ões)`,
+      `${(server.trades || []).length} operação(ões)`,
       `${server.runs || 0} rodadas`,
       `a cada ${server.intervalSec || 60}s`,
     ];
     if (!server.priced && Object.keys(server.positions || {}).length) parts.push("cotação parcial");
     if (server.lastError) parts.push(`erro: ${server.lastError}`);
-    output.textContent = `Servidor: ${parts.join(" · ")}. Estado separado; nada de ordem real.`;
+    output.textContent = `Servidor: ${parts.join(" · ")}. Carteira do servidor; nada de ordem real.`;
     const round = server.lastRound || null;
     const tally = Object.entries(round?.tally || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([key, count]) => `${count} ${key.toLowerCase()}`);
     const historyErrors = (round?.historyErrors || []).slice(0, 3).map((entry) => `${entry.sym}: ${entry.error}`);
+    const shortHint = Object.keys(round?.tally || {}).some((key) => /short desativado/.test(key))
+      ? ["marque Permitir short e reinicie"] : [];
     const reasonParts = [
       `${round?.analyzed || 0} analisados`,
       `${round?.acts || 0} operação(ões)`,
       ...tally,
       ...(historyErrors.length ? [`erro histórico: ${historyErrors.join(" · ")}`] : []),
+      ...shortHint,
     ];
     const reasons = $("bot-reasons");
     if (reasons) reasons.textContent = round ? reasonParts.join(" · ") : "Aguardando primeira rodada server-side.";
     renderBotLog(server.botLog || []);
+    renderAll();
     return server;
   } catch (error) {
     output.textContent = `Servidor indisponível: ${error instanceof Error ? error.message : String(error)}`;

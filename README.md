@@ -1,6 +1,6 @@
 # Carteira Simulada — monitor, compra/venda fictícia e robô por regras
 
-Paper trading no navegador + robô 24/7 no servidor: acompanhe cripto, B3 e EUA ao vivo (fontes gratuitas do `trading-stock`), opere com **saldo fictício de R$ 100.000** e deixe um robô simulado comprar/vender sozinho pelas regras abaixo. Carteira/monitor local fica em `localStorage`; robô automático server-side tem conta própria. **Um botão inicia/para job no backend.** Sem login, sem D1, sem ordem real, sem chave de corretora. Conteúdo educacional, sem recomendação de investimento e sem garantia de lucro. Para operar outro ativo, clique na linha do monitor ou escolha no seletor **Ativo** do painel Operar.
+Paper trading no navegador + robô 24/7 no servidor: acompanhe cripto, B3 e EUA ao vivo (fontes gratuitas do `trading-stock`), opere com **saldo fictício de R$ 100.000** e deixe um robô simulado comprar/vender sozinho pelas regras abaixo. Carteira/monitor local fica em `localStorage`; robô automático server-side tem conta própria. A tela mostra por padrão a **carteira do servidor**; o alternador **Ver: servidor/local** mostra a carteira manual do navegador. **Um botão inicia/para job no backend.** Sem login, sem D1, sem ordem real, sem chave de corretora. Conteúdo educacional, sem recomendação de investimento e sem garantia de lucro. Para operar outro ativo, clique na linha do monitor ou escolha no seletor **Ativo** do painel Operar.
 
 ## Executar
 
@@ -69,7 +69,7 @@ Estratégia de tendência/momentum simples: ela apanha em mercado lateral e em r
 
 ### Rodar 24/7 no servidor (simulado)
 
-O mesmo botão **Rodar 24/7 no servidor (simulado)** inicia uma instância **global separada** no `ScheduledRobot` (Cloudflare Durable Object). Continua sem browser e sem ordem real; não lê nem altera a carteira `localStorage`; primeira conta server-side começa em **R$ 100.000**. Config, mercado, watchlist inicial e `cls` são copiados ao iniciar; depois o servidor recompõe watchlist a cada 5 min. Pare com **Parar robô no servidor**. A conta é compartilhada porque não há login.
+O mesmo botão **Rodar 24/7 no servidor (simulado)** inicia uma instância **global separada** no `ScheduledRobot` (Cloudflare Durable Object). Continua sem browser e sem ordem real; não lê nem altera a carteira `localStorage`; primeira conta server-side começa em **R$ 100.000**. A API devolve posições, trades, cotações, sinais e custos; a tela exibe isso por padrão em Monitor/Posições/Histórico, com **Ver: servidor/local** para alternar para a carteira manual. Config, mercado, watchlist inicial e `cls` são copiados ao iniciar; depois o servidor recompõe watchlist a cada 5 min. Pare com **Parar robô no servidor**. A conta é compartilhada porque não há login.
 
 Mesma `evaluate()`, `orderSells`/`orderBuys`, `portfolio`, regras de pregão, cotação fresca, histórico, stop/alvo, short, top-up, caps, custos e watchlist. **Piso server-side: rodada a cada 60s**; agendamento Cloudflare + alarmes Durable Object, não GitHub. Estado persiste em Durable Object; uma rodada é aplicada só se toda ela termina. Resultado `totalPnl`, `realized`, `unrealized`, `equity`, `initialCash`, `runs`, operações e `lastError`; `priced=false` = marcação incompleta.
 

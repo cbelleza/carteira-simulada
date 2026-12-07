@@ -40,8 +40,12 @@ test("rodada server-side reusa evaluate + portfolio e registra operação simula
   assert.equal(trade.sym, "BTCUSD");
   assert.equal(trade.side, "buy");
   assert.match(robot.botLog.at(-1).detail, /teste/);
-  assert.equal(scheduledRobotStatus(robot).simulatedOnly, true);
-  assert.doesNotMatch(JSON.stringify(scheduledRobotStatus(robot)), /BRAPI|TOKEN|tok/);
+  const status = scheduledRobotStatus(robot);
+  assert.equal(status.simulatedOnly, true);
+  assert.equal(status.prices.BTCUSD, 250000);
+  assert.equal(status.quotes.BTCUSD.p, 50000);
+  assert.equal(status.lastEvals.BTCUSD.reason, "teste");
+  assert.doesNotMatch(JSON.stringify(status), /BRAPI|TOKEN|tok/);
 });
 
 test("history failure diagnostic", async () => {
