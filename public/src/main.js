@@ -1012,6 +1012,7 @@ async function renderServerRobot() {
     button.textContent = server.enabled ? "Parar robô no servidor" : "Rodar 24/7 no servidor (simulado)";
     const parts = [
       server.enabled ? "Rodando" : "Parado",
+      `estratégia ${server.mode === "intraday" ? "Intraday (15m)" : "Tendência (diário)"}`,
       `P&L ${fmtBRL(server.totalPnl || 0)}`,
       `equity ${fmtBRL(server.equity || 0)}`,
       `${Object.keys(server.positions || {}).length} posição(ões)`,
@@ -1027,12 +1028,15 @@ async function renderServerRobot() {
     const historyErrors = (round?.historyErrors || []).slice(0, 3).map((entry) => `${entry.sym}: ${entry.error}`);
     const shortHint = Object.keys(round?.tally || {}).some((key) => /short desativado/.test(key))
       ? ["marque Permitir short e reinicie"] : [];
+    const intradayHint = server.mode === "intraday" && historyErrors.length
+      ? ["use Tendência (diário): Binance 15m bloqueada"] : [];
     const reasonParts = [
       `${round?.analyzed || 0} analisados`,
       `${round?.acts || 0} operação(ões)`,
       ...tally,
       ...(historyErrors.length ? [`erro histórico: ${historyErrors.join(" · ")}`] : []),
       ...shortHint,
+      ...intradayHint,
     ];
     const reasons = $("bot-reasons");
     if (reasons) reasons.textContent = round ? reasonParts.join(" · ") : "Aguardando primeira rodada server-side.";

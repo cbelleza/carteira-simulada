@@ -454,8 +454,10 @@ export class ScheduledRobot {
       robot.enabled = true;
       robot.cfg = mergeCfg(robot.cfg, body.cfg, { intervalSec: body.intervalSec ?? body.cfg?.intervalSec ?? robot.cfg.intervalSec });
       robot.market = MARKETS.has(body.market) ? body.market : robot.market || "all";
-      robot.watch = composeWatchlist(sanitizeWatch(body.watch || robot.watch || []), robot.sim.positions);
+      robot.watch = composeWatchlist(sanitizeWatch(body.watch?.length ? body.watch : robot.watch), robot.sim.positions);
       robot.cls = { ...robot.cls, ...sanitizeCls(body.cls) };
+      robot.lastDiscoveryAt = 0; // start explícito deve redescobrir na próxima rodada, mesmo dentro dos 5 min
+      robot.lastEvals = {}; // evals do watch antigo não podem aparecer como se fossem atuais
       robot.lastError = "";
       robot.startedAt ||= Date.now();
       await this.write(robot);

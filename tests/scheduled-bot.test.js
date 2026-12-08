@@ -139,6 +139,37 @@ test("reset apaga carteira, histórico e alarme do servidor", async () => {
   assert.equal(status.trades.length, 0);
 });
 
+test("start com watch local vazio preserva watch do servidor e força rediscovery", async () => {
+  let stored = null;
+  let alarmAt = null;
+  const storage = {
+    get: async () => stored,
+    put: async (_key, value) => { stored = value; },
+    setAlarm: async (at) => { alarmAt = at; },
+    deleteAlarm: async () => { alarmAt = null; },
+  };
+  const robot = new ScheduledRobot({ storage }, {});
+  await robot.fetch(new Request("https://x/api/server-robot/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ watch: ["BTCUSD"], market: "crypto" }),
+  }));
+  stored.watch = ["ETHUSD"];
+  stored.lastDiscoveryAt = Date.now();
+  stored.lastEvals.ETHUSD = { reason: "antigo" };
+
+  const restart = await robot.fetch(new Request("https://x/api/server-robot/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ market: "crypto" }), // watch local vazio
+  }));
+  assert.equal(restart.status, 200);
+  assert.deepEqual(stored.watch, ["ETHUSD"]);
+  assert.equal(stored.lastDiscoveryAt, 0);
+  assert.deepEqual(stored.lastEvals, {});
+  assert.ok(alarmAt > Date.now());
+});
+
 test("um único botão inicia/para backend; scheduler local removido", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const src = await readFile(new URL("../public/src/main.js", import.meta.url), "utf8");
