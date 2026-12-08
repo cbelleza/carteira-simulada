@@ -52,7 +52,7 @@ export const fmt = (v, d = 2) => {
 };
 
 // Formato US (80,831.84): só mobile, p/ espelhar o app de referência.
-export const fmtU = (v, d = 2) => {
+const fmtU = (v, d = 2) => {
   if (v == null || Number.isNaN(v)) return "—";
   const neg = v < 0;
   const fixed = Math.abs(v).toFixed(d);
@@ -70,26 +70,6 @@ export const formatBRLInput = (raw) => {
   const digits = String(raw ?? "").replace(/\D/g, "");
   return digits ? fmt(Number(digits) / 100, 2) : "";
 };
-
-// Matiz estável por símbolo p/ avatar (0-359).
-export const hue = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
-
-// Seção da watchlist estilo Trading Stock: GERAL (cripto/metais/câmbio), STOCKS, ÍNDICES.
-const IDX = new Set(REGISTRY.filter((r) => r.sec === "ÍNDICES").map((r) => r.code));
-const SECTIONS = ["GERAL", "STOCKS", "ÍNDICES"];
-export function sectionOf(s, full) {
-  if (IDX.has(s)) return "ÍNDICES";
-  const ex = (full || "").slice(3).split(":")[0];
-  if (["BMFBOVESPA", "NASDAQ", "NYSE", "AMEX", "DJ", "SP"].includes(ex)) return "STOCKS";
-  if (ex) return "GERAL";
-  return /\d/.test(s) ? "STOCKS" : "GERAL"; // sem sonda ainda: dígitos ~= B3
-}
-// Achata símbolos legados {name,symbols[]} nas seções (migração).
-export function groupSections(symbols) {
-  const secs = SECTIONS.map((n) => ({ name: n, symbols: [] }));
-  symbols.forEach((s) => secs[SECTIONS.indexOf(sectionOf(s, null))].symbols.push(s));
-  return secs.filter((x) => x.symbols.length);
-}
 
 // Sparkline da coluna de tendência: área + linha dos últimos preços, dot na
 // ponta e tracejado na base. Puro — testado. Sem dados (<2 pontos) devolve "".

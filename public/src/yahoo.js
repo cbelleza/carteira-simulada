@@ -4,7 +4,7 @@
 // futuro Yahoo server-side (o browser não alcança o Yahoo: sem CORS).
 // Mapa exato, não palavras-chave soltas: ticker errado custa linha sem preço
 // e difícil de achar. Novo CFD = 1 linha aqui.
-export const YAHOO = {
+const YAHOO = {
   "IG:OILUK": "BZ=F", // Oil - Brent Crude (IG CFD)
   "IG:XTIUSD": "CL=F", // WTI (IG CFD)
   "IG:OILUSD": "CL=F", // WTI (IG CFD, nome alternativo)

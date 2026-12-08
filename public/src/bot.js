@@ -15,7 +15,7 @@ import { MARKET_KINDS } from "./market.js";
 // O preset só muda janela dos dados e parâmetros de risco sugeridos; evaluate()
 // continua a mesma função pura para os dois.
 export const BOT_MODES = ["trend", "intraday"];
-export const MODE_PRESETS = {
+const MODE_PRESETS = {
   trend: { range: "3M", label: "Tendência (diário)", stopPct: 8, takePct: 15, maxVolPct: 6 },
   intraday: { range: "1D", label: "Intraday (15m)", stopPct: 1.5, takePct: 3, maxVolPct: 1 },
 };
