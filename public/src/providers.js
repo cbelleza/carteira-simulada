@@ -128,6 +128,7 @@ export async function resolve(state, s) {
   // queimava ~6 subrequests sondando candidatos — sozinho estourava o teto/invocação do Worker.
   if (/^[A-Z]{4}\d{1,2}$/.test(s)) return (state.cls[s] = `tv:BMFBOVESPA:${s}`);
   if (/USDT$/.test(s)) return (state.cls[s] = `tv:BINANCE:${s}`);
+  if (/^[A-Z0-9]+USD$/.test(s)) return (state.cls[s] = `tv:BINANCE:${s.replace(/USD$/, "USDT")}`); // canônico BTCUSD -> BINANCE:BTCUSDT (1º candidato da sonda)
   if (state.cls[s]) return state.cls[s];
   if (NEG.get(s) && Date.now() - NEG.get(s) < 300000) return null;
   const cands = tvCandidates(s);

@@ -221,7 +221,11 @@ describe("resolve", () => {
     assert.equal(await resolve(st, "BBDC4"), "tv:BMFBOVESPA:BBDC4");
     assert.equal(await resolve(st, "NVDAUSDT"), "tv:BINANCE:NVDAUSDT");
     assert.equal(await resolve(st, "BTCUSDT"), "tv:BINANCE:BTCUSDT");
+    assert.equal(await resolve(st, "BNBUSD"), "tv:BINANCE:BNBUSDT");
+    assert.equal(await resolve(st, "DOGEUSD"), "tv:BINANCE:DOGEUSDT");
     assert.equal(calls, 0);
+    assert.equal(await resolve(st, "USDBRL"), null); // FX não ganha seed BINANCE
+    assert.equal(st.cls.USDBRL, undefined);
   });
 });
 
