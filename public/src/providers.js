@@ -25,7 +25,7 @@ const cached = (k, ttl, fn) => {
 
 const tokQ = (t) => (t ? `&token=${t}` : "");
 // Binance: só cripto e ouro (PAXG); símbolo BV do scanner -> par da exchange.
-const bnSym = (full) => (full === "OANDA:XAUUSD" ? "PAXGUSDT" : full?.startsWith("BINANCE:") ? full.slice(8) : null);
+export const bnSym = (full) => (full === "OANDA:XAUUSD" ? "PAXGUSDT" : full?.startsWith("BINANCE:") ? full.slice(8) : null);
 
 // Display -> candidatos TV em prioridade (primeiro com close vence a sonda).
 export function tvCandidates(s) {

@@ -23,8 +23,8 @@ import {
 import { marketOf, normalizeMarkets, sessionStatus } from "../public/src/market.js";
 import { norm } from "../public/src/symbols.js";
 import { composeWatchlist, discoverWatchlist } from "../public/src/discovery.js";
-import { hist, quotes } from "../public/src/providers.js";
-import { TV_MAP } from "../public/src/config.js";
+import { bnSym, hist, quotes } from "../public/src/providers.js";
+import { BN, RANGES, TV_MAP } from "../public/src/config.js";
 
 const FRESH_MS = 600000;
 const DISCOVERY_MS = 300000;
@@ -185,12 +185,25 @@ export async function runScheduledBotRound(robot, {
   const costs = costsOf(cfg);
   const marketOfSym = (sym) => marketOf(sym, robot.cls[sym]);
   const getQuotes = quoteProvider || ((syms) => quotes(robot, syms, true));
-  const histFor = loadHist || ((sym) => hist({
-    cls: robot.cls,
-    tok: robot.tok || "",
-    range: modePreset(cfg.mode).range,
-    sel: sym,
-  }, sym));
+  const histFor = loadHist || (async (sym) => {
+    const pair = bnSym(robot.cls?.[sym]?.slice(3));
+    if (pair) {
+      // Server-side: klines direto (1 subrequest). A cadeia CG→Yahoo→Binance do browser
+      // queimava até 4/símbolo e estourava o teto da invocação antes do fim da fila.
+      try {
+        const [interval, lim0] = RANGES[modePreset(cfg.mode).range].bn;
+        const res = await fetch(`${BN}/klines?symbol=${encodeURIComponent(pair)}&interval=${interval}&limit=${Math.min(1000, lim0 * 2)}`, { signal: AbortSignal.timeout(15000) });
+        if (!res.ok) throw new Error(`klines ${pair}: HTTP ${res.status}`);
+        const rows = await res.json();
+        if (!Array.isArray(rows) || !rows.length) throw new Error(`klines ${pair}: sem candles`);
+        return rows.map((k) => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }));
+      } catch (error) {
+        if (/too many subrequests/i.test(error instanceof Error ? error.message : String(error))) throw error;
+        // falha de fonte (símbolo inválido/geo/429): cai pra cadeia completa do providers abaixo
+      }
+    }
+    return hist({ cls: robot.cls, tok: robot.tok || "", range: modePreset(cfg.mode).range, sel: sym }, sym);
+  });
 
   if (refreshWatchlistEnabled) await refreshWatchlist(robot, discover, now);
   for (const sym of [...robot.watch, ...Object.keys(robot.sim.positions), "USDBRL", "EURBRL"]) ensureCls(robot, sym);

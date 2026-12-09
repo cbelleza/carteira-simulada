@@ -48,6 +48,51 @@ test("rodada server-side reusa evaluate + portfolio e registra operação simula
   assert.doesNotMatch(JSON.stringify(status), /BRAPI|TOKEN|tok/);
 });
 
+test("hist cripto server-side: klines direto na Binance, 1 subrequest", async (t) => {
+  const called = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    called.push(String(url));
+    return { ok: true, json: async () => Array.from({ length: 30 }, (_, i) => [i, "100", "101", "99", "100", "1"]) };
+  });
+  const robot = newScheduledRobot();
+  robot.enabled = true;
+  robot.cfg.markets = ["crypto"];
+  robot.watch = ["BTCUSD"];
+  robot.cls.BTCUSD = "tv:BINANCE:BTCUSDT";
+  const result = await runScheduledBotRound(robot, {
+    now: NOW,
+    refreshWatchlistEnabled: false,
+    quoteProvider: async () => ({ BTCUSD: { p: 50000, cur: "USD" }, USDBRL: { p: 5, cur: "BRL" }, EURBRL: { p: 5.5, cur: "BRL" } }),
+    evaluateFn: () => ({ action: "buy", valueBRL: 1000, reason: "teste", score: 1 }),
+  });
+  assert.equal(result.acts, 1);
+  assert.equal(called.length, 1);
+  assert.match(called[0], /data-api\.binance\.vision\/api\/v3\/klines\?symbol=BTCUSDT&interval=1d&limit=180/);
+});
+
+test("hist cripto server-side: Binance fora do ar cai pra cadeia do providers", async (t) => {
+  const hosts = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const parsed = new URL(url);
+    hosts.push(parsed.hostname);
+    if (parsed.hostname === "data-api.binance.vision") return { ok: false, status: 451, json: async () => ({}) };
+    return { ok: true, status: 200, headers: { get: () => "application/json" }, text: async () => JSON.stringify([[0, 1, 2, 0.5, 1.5]]) };
+  });
+  const robot = newScheduledRobot();
+  robot.enabled = true;
+  robot.cfg.markets = ["crypto"];
+  robot.watch = ["BTCUSD"];
+  robot.cls.BTCUSD = "tv:BINANCE:BTCUSDT";
+  const result = await runScheduledBotRound(robot, {
+    now: NOW,
+    refreshWatchlistEnabled: false,
+    quoteProvider: async () => ({ BTCUSD: { p: 50000, cur: "USD" }, USDBRL: { p: 5, cur: "BRL" } }),
+    evaluateFn: () => ({ action: "buy", valueBRL: 1000, reason: "teste", score: 1 }),
+  });
+  assert.equal(result.acts, 1);
+  assert.deepEqual(hosts.slice(0, 2), ["data-api.binance.vision", "api.coingecko.com"]);
+});
+
 test("history failure diagnostic", async () => {
   const robot = newScheduledRobot();
   robot.watch = ["BTCUSD"];
