@@ -124,6 +124,10 @@ async function cfdViaWorker(s, full) {
 const NEG = new Map();
 export async function resolve(state, s) {
   if (TV_MAP[s]) return (state.cls[s] = "tv:" + TV_MAP[s]); // mapa autoritativo: corrige cls guardado errado sem wipe de listas
+  // Seed sem sonda (exchange inequívoca): B3 e par *USDT. Sem isto, cada símbolo novo
+  // queimava ~6 subrequests sondando candidatos — sozinho estourava o teto/invocação do Worker.
+  if (/^[A-Z]{4}\d{1,2}$/.test(s)) return (state.cls[s] = `tv:BMFBOVESPA:${s}`);
+  if (/USDT$/.test(s)) return (state.cls[s] = `tv:BINANCE:${s}`);
   if (state.cls[s]) return state.cls[s];
   if (NEG.get(s) && Date.now() - NEG.get(s) < 300000) return null;
   const cands = tvCandidates(s);
@@ -321,11 +325,13 @@ export async function fetchBinanceKlines(symbol, interval, limit) {
   const query = `klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}`;
   const bases = [BN, "https://api.binance.com/api/v3"];
   const errors = [];
+  // Teto de subrequests da invocação (Cloudflare): insistir nas outras fontes só repete o mesmo erro.
+  const overLimit = (e) => /too many subrequests/i.test(e instanceof Error ? e.message : String(e));
   if (interval === "1d") {
     try { return await fetchCoinGeckoKlines(symbol, limit); }
-    catch (error) { errors.push(`coingecko: ${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { if (overLimit(error)) throw error; errors.push(`coingecko: ${error instanceof Error ? error.message : String(error)}`); }
     try { return await fetchYahooCryptoKlines(symbol, limit); }
-    catch (error) { errors.push(`yahoo: ${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { if (overLimit(error)) throw error; errors.push(`yahoo: ${error instanceof Error ? error.message : String(error)}`); }
   }
   for (const base of [...new Set(bases)]) {
     try {
@@ -339,6 +345,7 @@ export async function fetchBinanceKlines(symbol, interval, limit) {
       if (!Array.isArray(parsed)) throw new Error(`HTTP ${response.status}; body não é lista; body=${text.slice(0, 180)}`);
       return parsed;
     } catch (error) {
+      if (overLimit(error)) throw error;
       const message = error instanceof Error ? error.message : String(error);
       errors.push(`${new URL(base).hostname}: ${message.replace(/;.*$/, "")}`);
     }

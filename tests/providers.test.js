@@ -150,6 +150,16 @@ describe("fetchBinanceKlines", () => {
     assert.equal(rows.length, 1);
     assert.ok(called.includes("api.binance.com"));
   });
+
+  it("erro de teto de subrequests aborta a cadeia na primeira fonte", async (t) => {
+    const called = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+      called.push(new URL(url).hostname);
+      throw new Error("Too many subrequests by single Worker invocation. To configure this limit, refer to https://developers.cloudflare.com/workers/wrangler/configuration/#limits");
+    });
+    await assert.rejects(fetchBinanceKlines("BTCUSDT", "1d", 90), /Too many subrequests/);
+    assert.deepEqual(called, ["api.coingecko.com"]); // Yahoo/Binance nem são tentados
+  });
 });
 
 describe("cfdQuote (shape /api/tsq)", () => {
@@ -203,6 +213,15 @@ describe("resolve", () => {
   it("AAPL usa NASDAQ do mapa, sem sonda", async () => {
     const st = { cls: {} };
     assert.equal(await resolve(st, "AAPL"), "tv:NASDAQ:AAPL");
+  });
+  it("B3 e par *USDT resolvem por seed, zero subrequests de sonda", async (t) => {
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async () => { calls++; throw new Error("não era pra sondar"); });
+    const st = { cls: { BBDC4: "tv:NASDAQ:BBDC4" } }; // seed corrige cls guardado errado
+    assert.equal(await resolve(st, "BBDC4"), "tv:BMFBOVESPA:BBDC4");
+    assert.equal(await resolve(st, "NVDAUSDT"), "tv:BINANCE:NVDAUSDT");
+    assert.equal(await resolve(st, "BTCUSDT"), "tv:BINANCE:BTCUSDT");
+    assert.equal(calls, 0);
   });
 });
 
