@@ -166,6 +166,33 @@ test("stop durante rodada do alarme não é desfeito (epoch descarta a gravaçã
   assert.equal(alarmAt, null);
 });
 
+test("alarm do Cloudflare (alarmInfo objeto) roda a rodada real em vez de virar roundFn", async () => {
+  let stored = null;
+  let alarmAt = null;
+  const storage = {
+    get: async () => stored,
+    put: async (_key, value) => { stored = value; },
+    setAlarm: async (at) => { alarmAt = at; },
+    deleteAlarm: async () => { alarmAt = null; },
+  };
+  const robot = new ScheduledRobot({ storage }, {});
+  await robot.fetch(new Request("https://x/api/server-robot/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ watch: [], market: "none" }),
+  }));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("offline no teste"); };
+  try {
+    await robot.alarm({ retryCount: 0, isRetry: false }); // formato que o runtime do Cloudflare passa
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(stored.lastError, "");
+  assert.equal(stored.runs, 1);
+  assert.ok(alarmAt > Date.now()); // reagendou a próxima rodada
+});
+
 test("write compacta trades antigos do servidor preservando o realizado", async () => {
   let stored = null;
   const storage = {

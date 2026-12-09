@@ -507,7 +507,9 @@ export class ScheduledRobot {
     return json({ error: "rota_nao_encontrada" }, 404);
   }
 
-  async alarm(roundFn = runScheduledBotRound) {
+  // Cloudflare chama alarm(alarmInfo={retryCount,isRetry}): objeto não é a rodada; fn só existe em teste.
+  async alarm(roundFn) {
+    if (typeof roundFn !== "function") roundFn = runScheduledBotRound;
     const original = await this.read();
     if (!original.enabled) return;
     const epoch = original.epoch || 0;
