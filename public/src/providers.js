@@ -240,30 +240,6 @@ export async function quotes(state, syms, force = false) {
   return out;
 }
 
-// Diagnóstico de rede no próprio browser (rode quando nada carrega).
-export async function diag() {
-  const tests = [
-    ["TV-scan", () => fetchJ(`${TV}/america/scan`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ symbols: { tickers: ["NASDAQ:AAPL"] }, columns: ["name", "close"] }) }).then((r) => r.totalCount)],
-    ["Awesome", () => fetchJ(`${AW}/USD-BRL`).then((r) => r.USDBRL?.bid)],
-    ["Binance", () => fetchJ(`${BN}/ticker/price?symbol=BTCUSDT`).then((r) => r.price)],
-    ["Brapi", () => fetchJ(`${BR}/PETR4?range=5d&interval=1d`).then((r) => r.results?.[0]?.regularMarketPrice)],
-    ["Frankfurter", () => fetchJ(`${FX}/2024-01-02..2024-01-05?base=USD&symbols=BRL`).then((r) => !!r.rates)],
-  ];
-  // Paralelo: 5 fontes com timeout de 15s cada. Em sequência eram 75s —
-  // justamente quando a rede está ruim e o diag é mais necessário.
-  return Promise.all(
-    tests.map(async ([name, fn]) => {
-      const t0 = Date.now();
-      try {
-        const v = await fn();
-        return { name, ok: v != null && v !== false, ms: Date.now() - t0, info: String(v).slice(0, 28) };
-      } catch (e) {
-        return { name, ok: false, ms: Date.now() - t0, info: String((e && e.name) || e).slice(0, 44) };
-      }
-    }),
-  );
-}
-
 // Símbolo brapi p/ histórico (EUA/BDR/IBOV exigem token — ver tokQ).
 export function brapiSymbolFor(full) {
   const code = full.split(":")[1];
@@ -368,35 +344,6 @@ export async function fetchBinanceKlines(symbol, interval, limit) {
     }
   }
   throw new Error(`Binance klines ${symbol} ${interval}; ${errors.join(" | ")}`.slice(0, 1200));
-}
-
-// Lazy-load p/ trás no pan (a fonte pagina ao arrastar). Sem cache: cada ponta chama 1x.
-// Retorna barras ANTERIORES a chartPts[0] (ou [] se esgotou/sem paginação). Nunca throw.
-export async function fetchOlder(state, sym, n = 500) {
-  try {
-    const c = state.cls[sym], full = c?.slice(3);
-    const first = state.chartPts?.[0]?.t;
-    if (!first) return [];
-    const bn = bnSym(full);
-    if (bn) {
-      const intv = RANGES[state.range]?.bn[0];
-      if (!intv) return [];
-      const r = await fetchJ(`${BN}/klines?symbol=${bn}&interval=${intv}&endTime=${first - 1}&limit=${Math.min(1000, n)}`);
-      return r.map((k) => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] })).filter((p) => p.t < first);
-    }
-    if (full === "FX_IDC:USDBRL" || full === "FX_IDC:EURBRL") {
-      const span = RANGES[state.range]?.fxDays;
-      const days = span === "YTD" ? ytdDays() : span;
-      if (!days) return [];
-      const to = new Date(first - 864e5).toISOString().slice(0, 10);
-      const from = new Date(first - (days + 1) * 864e5).toISOString().slice(0, 10);
-      const r = await fetchJ(`${FX}/${from}..${to}?base=USD&symbols=BRL,EUR`);
-      return fxSeriesFromRates(r.rates, sym).filter((p) => p.t < first);
-    }
-    return [];
-  } catch {
-    return [];
-  }
 }
 
 // [{t,c}] p/ o gráfico. Throw = sem histórico (prata) ou sem token (EUA/BDR/IBOV).

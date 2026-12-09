@@ -6,9 +6,9 @@ import { norm, fmt, F, dec, priceDec, FXS, sparklineSVG, fmtPct, formatBRLInput 
 import { createChart } from "./chart.js";
 import { connectMiniTicker } from "./live.js";
 import { buyByValue, sellQty, valuation, priceBRL, currencyOf, newState, MIN_ORDER_BRL, addValueBRL, openShort, coverShortQty } from "./portfolio.js";
-import { evaluate, reasonBucket, modePreset, BOT_MODES, DEFAULT_BOT_CFG, orderBuys, orderSells } from "./bot.js";
+import { modePreset, BOT_MODES, DEFAULT_BOT_CFG } from "./bot.js";
 import { sessionStatus, marketOf, normalizeMarkets, marketsForChoice, choiceForMarkets, MARKET_LABELS } from "./market.js";
-import { loadState, saveState, loadWatch, loadWatchAuto, saveWatch, loadCls, saveCls, loadBotCfg, saveBotCfg, safeBotConfig, loadBotLog, saveBotLog, loadTok, saveTok, loadCapital, saveCapital } from "./store.js";
+import { loadState, saveState, loadWatch, loadWatchAuto, saveWatch, loadCls, saveCls, loadBotCfg, saveBotCfg, safeBotConfig, loadBotLog, saveBotLog, loadTok, saveTok, loadRobotTok, saveRobotTok, loadCapital, saveCapital } from "./store.js";
 import { WATCH_PRESETS, universeFor } from "./discovery.js";
 
 const $ = (id) => document.getElementById(id);
@@ -61,13 +61,11 @@ const st = {
   fxTs: null,
   chartPts: null,
   chartType: "candles",
-  lastEvals: {},
   tickAt: {},
   tickDir: {},
   dayBase: {},
   spark: {},
   val: null,
-  nextBotAt: botCfg.enabled ? Date.now() + 2000 : Infinity,
 };
 if (!watch.includes(st.sel)) st.sel = watch[0];
 
@@ -220,7 +218,7 @@ function showLocalPortfolio() {
 function activeView() {
   const s = portfolioView === "server" ? serverState : null;
   if (!s) return {
-    server: false, sim, prices: pricesBRL(), quotes: st.quotes, evals: st.lastEvals,
+    server: false, sim, prices: pricesBRL(), quotes: st.quotes, evals: {},
     watch, cls: st.cls, tickAt: st.tickAt, tickDir: st.tickDir, costs: simCosts(),
   };
   return {
@@ -375,7 +373,7 @@ function renderOpp(view = activeView()) {
     .slice(0, 5);
   $("opp-list").innerHTML = top.length
     ? top.map(([s, e]) => `<li><button type="button" data-sym="${esc(s)}"><strong>${esc(s)}</strong> ${e.score > 0 ? "+" : ""}${fmt(e.score, 0)} · ${esc(e.reason)}</button></li>`).join("")
-    : `<li class="muted">Rode “Analisar” ou ligue o robô.</li>`;
+    : `<li class="muted">Ligue o robô do servidor para ver os sinais.</li>`;
 }
 
 const BOT_ACTION_LABEL = { buy: "comprou", sell: "vendeu", short: "vendeu a descoberto", cover: "cobriu" };
@@ -561,168 +559,6 @@ function fillCfg() {
   paintMarkets();
   paintAutopilot();
 }
-function logBot(entry) {
-  botLog = [...botLog, entry].slice(-50);
-  saveBotLog(botLog);
-  renderBotLog();
-}
-
-let botRunning = false;
-async function botRun(manual = false) {
-  if (botRunning) return;
-  botRunning = true;
-  $("bot-status").textContent = "Robô analisando monitor…";
-  try {
-    await refreshQuotes(true);
-    const cfg = readCfg();
-    botCfg = cfg;
-    saveBotCfg(cfg);
-    let acts = 0;
-    const tally = {};
-    const bump = (k) => { tally[k] = (tally[k] || 0) + 1; };
-    const costs = simCosts(); // custo simulado por lado
-    const marketOfSym = (sym) => marketOf(sym, st.cls[sym]);
-    // long e short na mesma classe ao mesmo tempo = custo dobrado e exposição cruzada; só um lado.
-    const hasOppositeSide = (cls, side) => Object.entries(sim.positions).some(([s, p]) => marketOfSym(s) === cls && Math.sign(p.qty) === -side);
-    const prices = pricesBRL();
-    const roundEquity = valuation(sim, prices, costs).equity; // patrimônio no início da rodada (base dos caps)
-    // R$ já investido numa classe (p/ cap maxClassPct), recalculado ao vivo (compras anteriores na rodada contam)
-    const classExposureNow = (cls) => Object.entries(sim.positions)
-      .reduce((a, [s, p]) => (marketOfSym(s) === cls ? a + Math.abs(p.qty) * (prices[s] ?? p.avgBRL) : a), 0);
-    const classRoom = (cls) => Math.max(0, roundEquity * ((cfg.maxClassPct ?? 30) / 100) - classExposureNow(cls));
-    // % do patrimônio disponível pro robô no total (não só caixa); ajustável mesmo com robô rodando
-    const totalInvestedNow = () => Object.entries(sim.positions).reduce((a, [s, p]) => a + Math.abs(p.qty) * (prices[s] ?? p.avgBRL), 0);
-    const robotRoom = () => Math.max(0, roundEquity * ((cfg.robotBudgetPct ?? 100) / 100) - totalInvestedNow());
-    // passo 1: coleta avaliações sem mutar nada; vendas saem antes; compras ranqueadas por score
-    const sells = [], buys = [];
-    // Pré-busca históricos em paralelo (mesmos filtros do loop; 4 por vez p/ não estourar a fonte).
-    // shortcut: 3M diário cobre a média de 200 só até ~200 pregões; upgrade: pedir mais barras.
-    const histQueue = watch.filter((sym) =>
-      sessionStatus(sym, st.cls[sym]).open && (sim.positions[sym] || cfg.markets.includes(marketOfSym(sym))),
-    );
-    const histMap = new Map();
-    await Promise.all(Array.from({ length: 4 }, async () => {
-      while (histQueue.length) {
-        const sym = histQueue.shift();
-        try { histMap.set(sym, (await hist({ cls: st.cls, tok: st.tok, range: modePreset(cfg.mode).range, sel: sym }, sym)) || []); }
-        catch { histMap.set(sym, null); }
-      }
-    }));
-    for (const sym of watch) {
-      const sess = sessionStatus(sym, st.cls[sym]);
-      if (!sess.open) {
-        st.lastEvals[sym] = { action: "hold", reason: `pregão fechado (${sess.label})`, score: null, indicators: {} };
-        bump("Pregão fechado");
-        continue;
-      }
-      const market = marketOfSym(sym);
-      const pos = sim.positions[sym] || null;
-      // filtro de carteira só p/ entrada nova: posição aberta precisa continuar avaliada (stop/alvo/cobertura)
-      if (!pos && !cfg.markets.includes(market)) {
-        st.lastEvals[sym] = { action: "hold", reason: `fora do filtro (${MARKET_LABELS[market] || market})`, score: null, indicators: {} };
-        bump("Fora do filtro");
-        continue;
-      }
-      const q = st.quotes[sym];
-      const pb = freshPrice(sym);
-      if (!q?.p || pb == null) {
-        st.lastEvals[sym] = { action: "hold", reason: "cotação ausente/antiga", score: null, indicators: {} };
-        bump(reasonBucket("cotação ausente/antiga"));
-        continue;
-      }
-      const bars = histMap.get(sym);
-      if (bars == null) {
-        st.lastEvals[sym] = { action: "hold", reason: "sem histórico gratuito", score: null, indicators: {} };
-        bump(reasonBucket("sem histórico gratuito"));
-        continue;
-      }
-      const closes = bars.map((p) => p.c);
-      const highs = bars.map((p) => (Number(p.h) > 0 ? Number(p.h) : p.c)); // sem h da fonte = c
-      const lows = bars.map((p) => (Number(p.l) > 0 ? Number(p.l) : p.c));
-      if (pos?.qty > 0) pos.peakBRL = Math.max(pos.peakBRL ?? pb, pb); // trailing stop: pico em BRL não baixa
-      if (pos?.qty < 0) pos.troughBRL = Math.min(pos.troughBRL ?? pb, pb); // short: fundo em BRL não sobe
-      const lastSell = [...sim.trades].reverse().find((t) => t.sym === sym && t.origin === "bot" && ((t.side === "sell" && !t.short) || (t.side === "buy" && t.short))); // última saída do robô (venda long ou cobertura short)
-      const ev = evaluate({
-        cfg, sym, closes, highs, lows, priceBRLNow: pb,
-        // posição com qty positiva + short: a carteira guarda short como qty negativa
-        position: pos ? { ...pos, qty: Math.abs(pos.qty), short: pos.qty < 0 } : null, // completa: qty, avgBRL, peakBRL/troughBRL, openedAt, taken
-        positionCount: Object.keys(sim.positions).length,
-        cashBRL: sim.cash,
-        equityBRL: roundEquity,
-        classExposureBRL: classExposureNow(market),
-        lastSellAt: lastSell ? lastSell.t : null,
-        now: Date.now(),
-      });
-      st.lastEvals[sym] = ev;
-      if (ev.action === "hold") bump(reasonBucket(ev.reason));
-      if ((ev.action === "sell" || ev.action === "cover") && pos) sells.push({ sym, ev, pb, q, pos, market });
-      else if (ev.action === "buy" || ev.action === "short") buys.push({ sym, ev, pb, q, market });
-    }
-    // passo 2a: saídas primeiro (vendas liberam caixa, depois coberturas); parcial preserva o resto + marca taken
-    for (const { sym, ev, pb, q } of orderSells(sells)) {
-      const cur = sim.positions[sym];
-      if (!cur || cur.qty === 0) continue;
-      if (ev.action === "cover") {
-        if (cur.qty >= 0) continue;
-        const shortQty = -cur.qty;
-        const qty = Math.min(ev.sellQty ?? shortQty, shortQty);
-        const r = coverShortQty(sim, sym, qty, pb, { cur: currencyOf(sym, q), origin: "bot", reason: ev.reason, at: Date.now() }, costs);
-        if (r.ok) {
-          acts++;
-          bump("Coberturas");
-          if (sim.positions[sym] && qty < shortQty) sim.positions[sym].taken = true; // parcial no alvo já realizada
-          logBot({ t: Date.now(), sym, action: "cover", detail: `${signedBRL(r.trade.realizedBRL)} · ${ev.reason}` });
-        }
-        continue;
-      }
-      if (!(cur.qty > 0)) continue;
-      const qty = Math.min(ev.sellQty ?? cur.qty, cur.qty);
-      const r = sellQty(sim, sym, qty, pb, { cur: currencyOf(sym, q), origin: "bot", reason: ev.reason, at: Date.now() }, costs);
-      if (r.ok) {
-        acts++;
-        bump("Vendas");
-        if (sim.positions[sym] && qty < cur.qty) sim.positions[sym].taken = true; // venda parcial no alvo já realizada
-        logBot({ t: Date.now(), sym, action: "sell", detail: `${signedBRL(r.trade.realizedBRL)} · ${ev.reason}` });
-      }
-    }
-    // passo 2b: entradas ranqueadas por força do score, mas posições NOVAS antes de top-ups
-    // (senão o ativo de maior score consome o cap da classe e as outras oportunidades ficam sem espaço)
-    for (const { sym, ev, pb, q, market } of orderBuys(buys)) {
-      if (!sim.positions[sym] && cfg.maxPositions > 0 && Object.keys(sim.positions).length >= cfg.maxPositions) { ev.blocked = "Limite de posições"; bump("Limite de posições"); continue; } // 0 = caps decidem; não bloqueia top-ups
-      if (!sim.positions[sym] && hasOppositeSide(market, ev.action === "short" ? -1 : 1)) { ev.blocked = "Lado oposto na classe"; bump("Lado oposto na classe"); continue; }
-      const room = Math.min(sim.cash, classRoom(market), robotRoom()); // cap classe + total robô + caixa
-      const value = Math.min(ev.valueBRL, room);
-      if (!(value >= MIN_ORDER_BRL)) { ev.blocked = "Caixa baixo"; bump("Caixa baixo"); continue; }
-      if (ev.action === "short") {
-        if (!cfg.shortEnabled) { ev.blocked = "Short desativado"; bump("Short desativado"); continue; }
-        const r = openShort(sim, sym, value, pb, { cur: currencyOf(sym, q), origin: "bot", reason: ev.reason, at: Date.now() }, costs);
-        if (r.ok) {
-          acts++;
-          bump("Shorts");
-          logBot({ t: Date.now(), sym, action: "short", detail: `${fmtBRL(r.trade.valueBRL)} · ${ev.reason}` });
-        } else { ev.blocked = `Falha short: ${r.error}`; bump(`Falha short: ${r.error}`); } // diagnóstico: ação gerada mas execução recusada
-        continue;
-      }
-      const r = buyByValue(sim, sym, value, pb, { cur: currencyOf(sym, q), origin: "bot", reason: ev.reason, at: Date.now() }, costs);
-      if (r.ok) {
-        if (ev.bounce) sim.positions[sym].bounce = true; // entrada de repique: sai em MM21/RSI, não na quebra de tendência
-        acts++;
-        bump("Compras");
-        logBot({ t: Date.now(), sym, action: "buy", detail: `${fmtBRL(r.trade.valueBRL)} · ${ev.reason}` });
-      } else { ev.blocked = `Falha compra: ${r.error}`; bump(`Falha compra: ${r.error}`); } // diagnóstico: ação gerada mas execução recusada
-    }
-    saveState(sim);
-    showLocalPortfolio();
-    renderAll();
-    st.nextBotAt = Date.now() + cfg.intervalSec * 1000;
-    $("bot-status").textContent = `Última rodada ${timeStr(Date.now())} · ${acts} operação(ões)${cfg.enabled ? ` · próxima em ${cfg.intervalSec}s` : ""}`;
-    const parts = Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${v} ${k.toLowerCase()}`);
-    $("bot-reasons").textContent = `${watch.length} analisados · ${parts.join(" · ")}`;
-  } finally {
-    botRunning = false;
-  }
-}
-
 $("pos-body").addEventListener("click", (e) => {
   const sell = e.target.closest("button[data-pos-sell]");
   if (sell) return sellAll(sell.dataset.posSell);
@@ -750,10 +586,10 @@ function openAdd(sym) {
 }
 // Percentual do popup: mesma leitura na prévia e na execução (vazio/inválido = 10, nunca < 1).
 const addPct = () => Math.max(1, Number(parseNum($("add-pos-pct").value)) || 10);
-// Validação de momento (sem LLM; usa `evaluate`/`st.lastEvals`, o mesmo núcleo do robô).
+// Validação de momento (sem LLM; usa os sinais da visão ativa — servidor quando ele está na tela).
 // blocks = impede; warnings = avisa "não é o momento". Recheck na execução.
 function validateAdd(sym, pct) {
-  const pos = sim.positions[sym], pb = freshPrice(sym), ev = st.lastEvals[sym];
+  const pos = sim.positions[sym], pb = freshPrice(sym), ev = activeView().evals[sym];
   const blocks = [], warnings = [];
   if (!pos || !(pos.qty > 0)) blocks.push("sem posição aberta");
   if (pb == null) { const s = sessionStatus(sym, st.cls[sym]); blocks.push(s.open ? "sem cotação fresca" : `mercado fechado (${s.label})`); }
@@ -843,7 +679,6 @@ $("watch-body").addEventListener("click", (e) => {
     watch = watch.filter((x) => x !== s);
     saveWatch(watch);
     if (st.sel === s) st.sel = watch[0];
-    delete st.lastEvals[s];
     renderAll();
     loadChart();
     wsConnect();
@@ -881,7 +716,6 @@ async function resetSimulation(capital) {
   saveState(sim);
   botLog = [];
   saveBotLog(botLog);
-  st.lastEvals = {};
   botCfg = safeBotConfig(botCfg); // reset reaplica a config segura antes de qualquer rodada
   saveBotCfg(botCfg);
   fillCfg();
@@ -889,7 +723,7 @@ async function resetSimulation(capital) {
   watch = []; // simulação local zerada; monitor limpo
   saveWatch(watch, false);
   st.sel = undefined;
-  const serverReset = await serverRobotRequest("reset").catch(() => null);
+  const serverReset = await serverRobotRequest("reset", { initialCash: capital }).catch(() => null);
   if (serverReset) serverState = serverReset;
   await refreshQuotes(true);
   renderAll();
@@ -937,6 +771,8 @@ $("tok").addEventListener("change", (e) => {
   saveTok(st.tok);
   loadChart();
 });
+$("cfg-robot-token").value = loadRobotTok();
+$("cfg-robot-token").addEventListener("change", (e) => saveRobotTok(e.target.value.trim()));
 $("buy-value").addEventListener("input", (e) => {
   const el = e.target;
   el.value = formatBRLInput(el.value);
@@ -963,7 +799,6 @@ for (const id of ["cfg-stop", "cfg-take", "cfg-short", "cfg-cooldown", "cfg-inte
   $(id).addEventListener("change", () => {
     botCfg = readCfg();
     saveBotCfg(botCfg);
-    st.nextBotAt = Date.now() + botCfg.intervalSec * 1000;
   });
 $("cfg-mode").addEventListener("change", () => {
   const preset = modePreset($("cfg-mode").value);
@@ -990,9 +825,10 @@ document.querySelectorAll('input[name="portfolio-view"]').forEach((input) => {
   });
 });
 async function serverRobotRequest(action = "status", body = {}) {
+  const robotTok = $("cfg-robot-token")?.value.trim();
   const response = await fetch(action === "status" ? "/api/server-robot" : `/api/server-robot/${action}`, {
     method: action === "status" ? "GET" : "POST",
-    headers: action === "status" ? {} : { "Content-Type": "application/json" },
+    headers: { ...(action === "status" ? {} : { "Content-Type": "application/json" }), ...(robotTok ? { "x-robot-token": robotTok } : {}) },
     body: action === "status" ? undefined : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
@@ -1056,6 +892,7 @@ function serverRobotStartPayload() {
     market: $("cfg-market").value,
     watch,
     cls: st.cls,
+    initialCash: sim.initialCash,
   };
 }
 

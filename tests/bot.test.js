@@ -179,6 +179,17 @@ describe("entrada", () => {
     assert.equal(evaluate({ ...base, closes: cs, priceBRLNow: cs[cs.length - 1] }).action, "short");
   });
 
+  it("bounce ligado sem cruzamento na barra não abre short (troca, não soma)", () => {
+    const cs = [];
+    for (let i = 0; i < 80; i++) cs.push(200 - i); // 200..121, regime de baixa
+    cs.push(122, 125, 127, 126, 124); // cruzou 2 barras atrás; agora RSI já caiu de novo sem virada nova
+    assert.equal(regimeOf(cs), "down");
+    const ev = evaluate({ ...base, closes: cs, priceBRLNow: cs[cs.length - 1], cfg: { bounceEnabled: true } });
+    assert.equal(ev.action, "hold", ev.reason);
+    assert.match(ev.reason, /aguardando virada/);
+    assert.equal(evaluate({ ...base, closes: cs, priceBRLNow: cs[cs.length - 1] }).action, "short");
+  });
+
   it("histórico curto ou sem cotação = hold (nada inventado)", () => {
     assert.equal(evaluate({ ...base, closes: [1, 2, 3], priceBRLNow: 10 }).action, "hold");
     assert.equal(evaluate({ ...base, closes: uptrend(), priceBRLNow: null }).action, "hold");

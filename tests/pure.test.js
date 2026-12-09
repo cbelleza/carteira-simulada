@@ -5,6 +5,8 @@ import { nearestIdx, fmtDay, rangeStats, chartKind } from "../public/src/chart.j
 import { norm, fmt, dec, priceDec, canon, sparklineSVG, fmtPct, formatBRLInput } from "../public/src/symbols.js";
 import { buscaFor, yahooKeys } from "../srv/tvsearch.js";
 import { isLocal } from "../vite.config.js";
+import { SEC } from "../srv/http.js";
+import { readFile } from "node:fs/promises";
 
 describe("helpers puros do gráfico", () => {
   it("nearestIdx: vizinho dentro da tolerância; fora devolve -1", () => {
@@ -163,6 +165,17 @@ describe("token de dev só em loopback", () => {
     assert.equal(isLocal(req("127.0.0.1:5173")), true);
     assert.equal(isLocal(req("192.168.1.10:5173")), false);
     assert.equal(isLocal(req("localhost:5173", "http://evil.test", "cross-site")), false);
+  });
+});
+
+describe("CSP cobre toda fonte do navegador", () => {
+  it("host usado em public/src está no connect-src (fonte nova sem CSP = bloqueada em prod)", async () => {
+    const csp = SEC["content-security-policy"];
+    for (const f of ["config.js", "providers.js", "discovery.js", "live.js"]) {
+      const src = await readFile(new URL(`../public/src/${f}`, import.meta.url), "utf8");
+      const hosts = src.match(/https?:\/\/[a-z0-9.-]+|wss:\/\/[a-z0-9.-]+/gi) || [];
+      for (const h of new Set(hosts)) assert.ok(csp.includes(h), `${f}: ${h} fora do connect-src`);
+    }
   });
 });
 

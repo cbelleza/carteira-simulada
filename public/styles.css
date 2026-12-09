@@ -171,9 +171,11 @@ button.autopilot[aria-pressed="true"]::before { background: currentColor; }
 .session { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .session.is-open { color: var(--up); background: var(--up-soft); }
 .session.is-closed { color: var(--dn); background: var(--dn-soft); }
-.tbl td.num.tick-up, .tbl td.num.tick-down { border-radius: 4px; }
+.tbl td.num.tick-up, .tbl td.num.tick-down, .tbl td.num.tick-up-static, .tbl td.num.tick-down-static { border-radius: 4px; }
 .tbl td.num.tick-up { animation: tickUp .9s ease-out; }
 .tbl td.num.tick-down { animation: tickDown .9s ease-out; }
+.tbl td.num.tick-up-static { animation: none; background: var(--up-soft); }
+.tbl td.num.tick-down-static { animation: none; background: var(--dn-soft); }
 
 .chart-wrap { position: relative; height: 360px; }
 .chart-wrap canvas { width: 100%; height: 100%; }

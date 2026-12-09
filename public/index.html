@@ -148,6 +148,7 @@
           <label>Cooldown (min)<input id="cfg-cooldown" type="number" min="0" step="5"></label>
           <label>Rodada (seg)<input id="cfg-interval" type="number" min="15" step="5"></label>
           <label>Vol. máx. (%)<input id="cfg-vol" type="number" min="1" max="100" step="0.5"></label>
+          <label class="cfg-wide">Token do robô (servidor)<input id="cfg-robot-token" type="password" autocomplete="off" placeholder="só se o servidor configurou ROBOT_TOKEN"></label>
         </div>
         <label class="field">Mercado do robô
           <select id="cfg-market" aria-label="Carteira recomendada do robô">
@@ -164,7 +165,7 @@
         <div class="tblwrap">
           <table class="tbl scan-table">
             <thead><tr><th>Ativo</th><th>Regime</th><th class="num">MM9/21</th><th class="num">Ret20</th><th class="num">RSI</th><th class="num">Vol</th><th>Motivo</th><th>Bloqueio</th></tr></thead>
-            <tbody id="scan-body"><tr><td colspan="8" class="muted">Rode “Analisar” ou ligue o robô.</td></tr></tbody>
+            <tbody id="scan-body"><tr><td colspan="8" class="muted">Aguardando primeira rodada do servidor.</td></tr></tbody>
           </table>
         </div>
         <h3>Melhores sinais agora</h3>
@@ -200,7 +201,7 @@
       </div>
       <button id="btn-sell" type="button" class="danger">Vender (simulado)</button>
       <p id="trade-msg" class="status" aria-live="polite"></p>
-      <p class="muted small">Preço válido por 10 min. Taxa zero; frações permitidas.</p>
+      <p class="muted small">Preço válido por 10 min. Custo simulado aplicado; frações permitidas.</p>
     </section>
   </aside>
 </div>

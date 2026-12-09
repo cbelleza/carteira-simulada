@@ -89,6 +89,14 @@ function sanitizeCls(value = {}) {
   return Object.fromEntries(Object.entries(value).filter(([, cls]) => typeof cls === "string"));
 }
 
+// Capital inicial vindo da tela: mesma régua do loadCapital local (piso MIN_ORDER_BRL, teto 1e12).
+const validInitialCash = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= MIN_ORDER_BRL && n <= 1e12 ? Math.round(n) : null;
+};
+// Igual ao saveState local: trades antigos viram contabilidade enxuta (realizado preservado).
+const KEEP_FULL_TRADES = 500;
+
 export function newScheduledRobot(initialCash = INITIAL_CASH) {
   return {
     enabled: false,
@@ -110,6 +118,7 @@ export function newScheduledRobot(initialCash = INITIAL_CASH) {
     lastDiscoveryAt: 0,
     lastRound: null,
     lastError: "",
+    epoch: 0, // sobe a cada start/stop/reset: alarme antigo descarta a própria gravação
   };
 }
 
@@ -437,7 +446,13 @@ export class ScheduledRobot {
     };
   }
 
-  async write(robot) { await this.ctx.storage.put(ROBOT_KEY, { ...robot, tok: "" }); }
+  async write(robot) {
+    const trades = robot.sim?.trades || [];
+    const compact = trades.map((t, i) => i < trades.length - KEEP_FULL_TRADES
+      ? { t: t.t, sym: t.sym, side: t.side, qty: t.qty, priceBRL: t.priceBRL, valueBRL: t.valueBRL, realizedBRL: t.realizedBRL, origin: t.origin, short: t.short }
+      : t);
+    await this.ctx.storage.put(ROBOT_KEY, { ...robot, tok: "", sim: { ...robot.sim, trades: compact } });
+  }
 
   async schedule(robot, delayMs) { await this.ctx.storage.setAlarm(Date.now() + delayMs); }
 
@@ -451,6 +466,13 @@ export class ScheduledRobot {
     if (action === "start" && req.method === "POST") {
       let body = {};
       try { body = await req.json(); } catch {}
+      if (!robot.enabled) robot.startedAt = Date.now();
+      // Capital da tela só vale em sim virgem: start sobre carteira com histórico nunca zera caixa na surpresa.
+      const startCash = validInitialCash(body.initialCash);
+      if (startCash != null && !(robot.sim.trades || []).length && !Object.keys(robot.sim.positions || {}).length) {
+        robot.sim = newState(startCash);
+      }
+      robot.epoch = (robot.epoch || 0) + 1;
       robot.enabled = true;
       robot.cfg = mergeCfg(robot.cfg, body.cfg, { intervalSec: body.intervalSec ?? body.cfg?.intervalSec ?? robot.cfg.intervalSec });
       robot.market = MARKETS.has(body.market) ? body.market : robot.market || "all";
@@ -459,13 +481,13 @@ export class ScheduledRobot {
       robot.lastDiscoveryAt = 0; // start explícito deve redescobrir na próxima rodada, mesmo dentro dos 5 min
       robot.lastEvals = {}; // evals do watch antigo não podem aparecer como se fossem atuais
       robot.lastError = "";
-      robot.startedAt ||= Date.now();
       await this.write(robot);
       await this.schedule(robot, 1000);
       return json(scheduledRobotStatus(robot));
     }
 
     if (action === "stop" && req.method === "POST") {
+      robot.epoch = (robot.epoch || 0) + 1;
       robot.enabled = false;
       robot.lastError = "";
       await this.write(robot);
@@ -474,7 +496,9 @@ export class ScheduledRobot {
     }
 
     if (action === "reset" && req.method === "POST") {
-      const fresh = newScheduledRobot();
+      let body = {};
+      try { body = await req.json(); } catch {}
+      const fresh = { ...newScheduledRobot(validInitialCash(body.initialCash) ?? INITIAL_CASH), epoch: (robot.epoch || 0) + 1 };
       await this.write(fresh);
       await this.ctx.storage.deleteAlarm();
       return json(scheduledRobotStatus(fresh));
@@ -483,13 +507,14 @@ export class ScheduledRobot {
     return json({ error: "rota_nao_encontrada" }, 404);
   }
 
-  async alarm() {
+  async alarm(roundFn = runScheduledBotRound) {
     const original = await this.read();
     if (!original.enabled) return;
+    const epoch = original.epoch || 0;
     const working = structuredClone(original);
     let output = original;
     try {
-      const round = await runScheduledBotRound(working, { now: Date.now() });
+      const round = await roundFn(working, { now: Date.now() });
       output = working;
       output.lastRound = round;
       output.lastError = "";
@@ -497,6 +522,10 @@ export class ScheduledRobot {
       output = original;
       output.lastError = safeError(error, original.tok || "");
     }
+    // start/stop/reset durante a rodada subiram o epoch e já cuidaram do alarme (agendaram/apagaram):
+    // gravar a cópia velha ressuscitaria o robô parado ou a carteira resetada.
+    const current = await this.read();
+    if ((current.epoch || 0) !== epoch) return;
     output.runs = (original.runs || 0) + 1;
     output.lastRunAt = Date.now();
     await this.write(output);

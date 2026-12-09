@@ -2,7 +2,7 @@
 // registry completo daquele projeto foram trocados por símbolos deste universo.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { tvCandidates, brapiSymbolFor, needsBrapiToken, fxSeriesFromRates, awesomeQuotes, bookQuotes, fetchOlder, hist, resolve, brapiQuotes, quotes, cfdQuote, origemCfd, scanRegion, fetchBinanceKlines } from "../public/src/providers.js";
+import { tvCandidates, brapiSymbolFor, needsBrapiToken, fxSeriesFromRates, awesomeQuotes, bookQuotes, hist, resolve, brapiQuotes, quotes, cfdQuote, origemCfd, scanRegion, fetchBinanceKlines } from "../public/src/providers.js";
 
 describe("tvCandidates", () => {
   it("USDBRL -> FX_IDC", () => assert.deepEqual(tvCandidates("USDBRL"), ["FX_IDC:USDBRL"]));
@@ -149,33 +149,6 @@ describe("fetchBinanceKlines", () => {
     const rows = await fetchBinanceKlines("BTCUSDT", "1d", 90);
     assert.equal(rows.length, 1);
     assert.ok(called.includes("api.binance.com"));
-  });
-});
-
-describe("fetchOlder", () => {
-  const kl = (t, c) => [t, c - 1, c + 1, c - 2, c, 500];
-  it("binance pagina p/ trás e filtra o futuro", async (t) => {
-    t.mock.method(globalThis, "fetch", async () => ({ json: async () => [kl(1000, 10), kl(3000, 12)] }));
-    const st = { cls: { BTCUSDT: "tv:BINANCE:BTCUSDT" }, chartPts: [{ t: 2000 }], range: "1Y" };
-    const older = await fetchOlder(st, "BTCUSDT", 10);
-    assert.deepEqual(older.map((p) => p.t), [1000]);
-  });
-  it("brapi não pagina (zero requests)", async (t) => {
-    let called = 0;
-    t.mock.method(globalThis, "fetch", async () => {
-      called++;
-      return { json: async () => ({}) };
-    });
-    const st = { cls: { PETR4: "tv:BMFBOVESPA:PETR4" }, chartPts: [{ t: 2000 }], range: "3M" };
-    assert.deepEqual(await fetchOlder(st, "PETR4"), []);
-    assert.equal(called, 0);
-  });
-  it("erro de rede vira []", async (t) => {
-    t.mock.method(globalThis, "fetch", async () => {
-      throw new Error("x");
-    });
-    const st = { cls: { BTCUSDT: "tv:BINANCE:BTCUSDT" }, chartPts: [{ t: 2000 }], range: "1Y" };
-    assert.deepEqual(await fetchOlder(st, "BTCUSDT"), []);
   });
 });
 

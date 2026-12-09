@@ -66,6 +66,8 @@ export default {
       if (!o && req.headers.get("cookie")) return apiErr(req, 403, "origem_nao_permitida");
     }
     if (p === "/api/server-robot" || p.startsWith("/api/server-robot/")) {
+      // Com ROBOT_TOKEN configurado, toda rota do robô global exige o header. Sem ele, segue aberto (dev local).
+      if (env.ROBOT_TOKEN && req.headers.get("x-robot-token") !== env.ROBOT_TOKEN) return apiErr(req, 401, "nao_autorizado");
       const id = env.SERVER_ROBOT.idFromName("global");
       const response = await env.SERVER_ROBOT.get(id).fetch(req);
       return withSec(response, req);

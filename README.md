@@ -69,7 +69,7 @@ Estratégia de tendência/momentum simples: ela apanha em mercado lateral e em r
 
 ### Rodar 24/7 no servidor (simulado)
 
-O mesmo botão **Rodar 24/7 no servidor (simulado)** inicia uma instância **global separada** no `ScheduledRobot` (Cloudflare Durable Object). Continua sem browser e sem ordem real; não lê nem altera a carteira `localStorage`; primeira conta server-side começa em **R$ 100.000**. A API devolve posições, trades, cotações, sinais e custos; a tela exibe isso por padrão em Monitor/Posições/Histórico, com **Ver: servidor/local** para alternar para a carteira manual. Config, mercado, watchlist inicial e `cls` são copiados ao iniciar; depois o servidor recompõe watchlist a cada 5 min. Pare com **Parar robô no servidor**. **Resetar simulação** zera carteira local **e** servidor (`POST /api/server-robot/reset`: para o robô, apaga posições, trades, log e alarmes); `stop` sozinho não apaga histórico. A conta é compartilhada porque não há login.
+O mesmo botão **Rodar 24/7 no servidor (simulado)** inicia uma instância **global separada** no `ScheduledRobot` (Cloudflare Durable Object). Continua sem browser e sem ordem real; não lê nem altera a carteira `localStorage`; primeira conta server-side começa em **R$ 100.000**. A API devolve posições, trades, cotações, sinais e custos; a tela exibe isso por padrão em Monitor/Posições/Histórico, com **Ver: servidor/local** para alternar para a carteira manual. Config, mercado, watchlist inicial e `cls` são copiados ao iniciar; depois o servidor recompõe watchlist a cada 5 min. Pare com **Parar robô no servidor**. **Resetar simulação** zera carteira local **e** servidor (`POST /api/server-robot/reset` com o capital inicial atual: para o robô, apaga posições, trades, log e alarmes); `stop` sozinho não apaga histórico. A conta é compartilhada porque não há login.
 
 Mesma `evaluate()`, `orderSells`/`orderBuys`, `portfolio`, regras de pregão, cotação fresca, histórico, stop/alvo, short, top-up, caps, custos e watchlist. **Piso server-side: rodada a cada 60s**; agendamento Cloudflare + alarmes Durable Object, não GitHub. Estado persiste em Durable Object; uma rodada é aplicada só se toda ela termina. Resultado `totalPnl`, `realized`, `unrealized`, `equity`, `initialCash`, `runs`, operações e `lastError`; `priced=false` = marcação incompleta.
 
@@ -78,7 +78,7 @@ API:
 - `POST /api/server-robot/start` → `{cfg, market, watch, cls, intervalSec}`;
 - `POST /api/server-robot/stop`.
 
-Requisitos Cloudflare: **Durable Objects SQLite** + permissão deploy. CFD server-side é **best effort**; histórico/cotação CFD server-side não está garantido. Fontes externas gratuitas, disponibilidade, rate-limit e taxas da Cloudflare podem impedir rodadas; não é backtest retroativo nem promessa de lucro. Fontes Brapi: secret server `BRAPI_API_TOKEN`, nunca enviado ao browser.
+Requisitos Cloudflare: **Durable Objects SQLite** + permissão deploy. CFD server-side é **best effort**; histórico/cotação CFD server-side não está garantido. Fontes externas gratuitas, disponibilidade, rate-limit e taxas da Cloudflare podem impedir rodadas; não é backtest retroativo nem promessa de lucro. Fontes Brapi: secret server `BRAPI_API_TOKEN`, nunca enviado ao browser. **Proteção das rotas do robô:** configure o secret `ROBOT_TOKEN` (`wrangler secret put ROBOT_TOKEN`) e cole o mesmo valor no campo **Token do robô** em Ajustes — aí `GET/POST /api/server-robot/*` exige o header `x-robot-token`. Sem o secret, as rotas seguem abertas como no dev local: não exponha assim um deploy público.
 
 ### Custos simulados (spread + slippage + taxa)
 
@@ -124,7 +124,7 @@ public/src/chart.js        # Lightweight Charts v5 (vendor em public/vendor)
 public/src/live.js         # WebSocket miniTicker (cripto ~1s)
 public/src/yahoo.js        # tabela CFD -> Yahoo (Worker)
 public/sw.js               # PWA: shell offline; cotações nunca em cache
-worker.js + srv/           # estático + /api/health|tssearch|tsq (CSP fechado)
+worker.js + srv/           # estático + /api/health|tssearch|tsq|server-robot (CSP fechado)
 scripts/build.mjs          # Vite + hash cs-v… no shell do SW
 scripts/smoke.mjs          # GET root/sw.js e confere o hash
 tests/                     # node:test: portfolio, bot, providers

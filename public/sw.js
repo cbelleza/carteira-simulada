@@ -22,6 +22,8 @@ const SHELL = [
   `/src/chart.js?v=${Q}`,
   `/src/live.js?v=${Q}`,
   `/src/yahoo.js?v=${Q}`,
+  `/src/market.js?v=${Q}`,
+  `/src/discovery.js?v=${Q}`,
   `/vendor/lightweight-charts.standalone.production.js?v=${Q}`,
 ];
 

@@ -5,3 +5,8 @@
 
 # Token Brapi (gráficos EUA/BDR/IBOV e várias B3 puras). Grátis em brapi.dev.
 BRAPI_API_TOKEN=
+
+# Token do robô do servidor (opcional): com ele, /api/server-robot/* exige o
+# header x-robot-token — cole o mesmo valor no campo "Token do robô" da tela.
+# Em produção: wrangler secret put ROBOT_TOKEN. Sem ele, as rotas seguem abertas (dev).
+ROBOT_TOKEN=

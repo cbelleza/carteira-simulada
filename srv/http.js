@@ -7,7 +7,7 @@ export const SEC = {
   // a lib do gráfico seta style attribute. O ganho real é o connect-src fechado
   // (fonte nova de dados = entra aqui, senão o browser bloqueia o fetch).
   "content-security-policy":
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://scanner.tradingview.com https://data-api.binance.vision wss://data-stream.binance.vision https://economia.awesomeapi.com.br https://api.frankfurter.dev https://brapi.dev; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://scanner.tradingview.com https://data-api.binance.vision https://api.binance.com https://api.coingecko.com https://query1.finance.yahoo.com wss://data-stream.binance.vision https://economia.awesomeapi.com.br https://api.frankfurter.dev https://brapi.dev; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
 };
 
 export function json(data, status = 200, extra) {

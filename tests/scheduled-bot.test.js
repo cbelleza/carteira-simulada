@@ -139,6 +139,80 @@ test("reset apaga carteira, histórico e alarme do servidor", async () => {
   assert.equal(status.trades.length, 0);
 });
 
+test("stop durante rodada do alarme não é desfeito (epoch descarta a gravação velha)", async () => {
+  let stored = null;
+  let alarmAt = null;
+  const storage = {
+    get: async () => stored,
+    put: async (_key, value) => { stored = value; },
+    setAlarm: async (at) => { alarmAt = at; },
+    deleteAlarm: async () => { alarmAt = null; },
+  };
+  const robot = new ScheduledRobot({ storage }, {});
+  await robot.fetch(new Request("https://x/api/server-robot/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ watch: [], market: "none" }),
+  }));
+  assert.equal(stored.enabled, true);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const alarmP = robot.alarm(async () => { await gate; return { acts: 0 }; });
+  await new Promise((resolve) => setTimeout(resolve, 10)); // alarme já leu o estado e entrou na rodada
+  await robot.fetch(new Request("https://x/api/server-robot/stop", { method: "POST" }));
+  release();
+  await alarmP;
+  assert.equal(stored.enabled, false); // cópia velha do alarme não ressuscita o robô
+  assert.equal(alarmAt, null);
+});
+
+test("write compacta trades antigos do servidor preservando o realizado", async () => {
+  let stored = null;
+  const storage = {
+    get: async () => stored,
+    put: async (_key, value) => { stored = value; },
+    setAlarm: async () => {},
+    deleteAlarm: async () => {},
+  };
+  const robot = new ScheduledRobot({ storage }, {});
+  await robot.fetch(new Request("https://x/api/server-robot/start", { method: "POST" }));
+  stored.sim.trades = Array.from({ length: 502 }, (_, i) => ({ t: i, sym: "X", side: "sell", qty: 1, priceBRL: 10, valueBRL: 10, realizedBRL: 1, origin: "bot", reason: "alvo", cur: "BRL" }));
+  await robot.write(stored);
+  assert.equal(stored.sim.trades.length, 502);
+  assert.equal(stored.sim.trades.reduce((a, t) => a + (t.realizedBRL || 0), 0), 502);
+  assert.equal(stored.sim.trades[0].reason, undefined); // antigo compactado
+  assert.equal(stored.sim.trades.at(-1).reason, "alvo"); // recente intacto
+});
+
+test("capital da tela: start aplica só em sim virgem, reset usa o valor, startedAt renova", async () => {
+  let stored = null;
+  const storage = {
+    get: async () => stored,
+    put: async (_key, value) => { stored = value; },
+    setAlarm: async () => {},
+    deleteAlarm: async () => {},
+  };
+  const robot = new ScheduledRobot({ storage }, {});
+  const post = (action, body) => robot.fetch(new Request(`https://x/api/server-robot/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+  await post("start", { initialCash: 300000 }); // sim virgem: aplica
+  assert.equal(stored.sim.cash, 300000);
+  assert.equal(stored.sim.initialCash, 300000);
+  await post("reset", { initialCash: 250000 });
+  assert.equal(stored.sim.cash, 250000);
+  assert.equal(stored.sim.initialCash, 250000);
+  stored.sim.trades.push({ id: "x", t: 1, sym: "X", side: "buy", qty: 1, priceBRL: 1, valueBRL: 1, origin: "bot" });
+  stored.startedAt = 123;
+  await post("start", { initialCash: 999000 }); // com histórico: não zera na surpresa
+  assert.equal(stored.sim.cash, 250000);
+  assert.notEqual(stored.startedAt, 123);
+  await post("reset", { initialCash: 1 }); // inválido: volta ao padrão
+  assert.equal(stored.sim.cash, 100000);
+});
+
 test("start com watch local vazio preserva watch do servidor e força rediscovery", async () => {
   let stored = null;
   let alarmAt = null;
@@ -179,8 +253,9 @@ test("um único botão inicia/para backend; scheduler local removido", async () 
   assert.match(html, /Rodar 24\/7 no servidor \(simulado\)/);
   assert.match(src, /\$\("btn-autopilot"\)\.addEventListener\("click"[\s\S]*?serverRobotRequest\("stop"\)[\s\S]*?startServerRobot\(\)/);
   assert.match(src, /serverRobotRequest\("start", serverRobotStartPayload\(\)\)/);
-  assert.match(src, /async function resetSimulation[\s\S]*?serverRobotRequest\("reset"\)/);
+  assert.match(src, /async function resetSimulation[\s\S]*?serverRobotRequest\("reset", \{ initialCash: capital \}\)/);
   assert.doesNotMatch(src, /\$\("btn-server-autopilot"\)/);
   assert.doesNotMatch(src, /\nsetInterval\([\s\S]*?botRun\(false\)/);
   assert.doesNotMatch(src, /botRun\(false\);/);
+  assert.doesNotMatch(src, /async function botRun/); // a cópia local morta saiu: só o robô do servidor roda
 });

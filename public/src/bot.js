@@ -314,6 +314,7 @@ export function evaluate({
       const crossed = rsiPrev != null && rsiPrev < 30 && rsiV != null && rsiV >= 30;
       if (crossed && lastClose > smaFast)
         return { action: "buy", addTo: false, bounce: true, reason: `repique em baixa · RSI ${rsiV.toFixed(0)} · virada`, score: sc, indicators, valueBRL: Math.floor(capped) };
+      return hold("repique: aguardando virada do RSI"); // bounce ligado troca o short: sem cruzamento, fica de fora
     }
     if (!cfg.shortEnabled) return held ? mantida() : hold("regime de baixa; short desativado");
     // Short de tendência (padrão em baixa): espelho da entrada comprada.

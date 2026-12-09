@@ -1,5 +1,5 @@
 // Gráfico: Lightweight Charts v5 (vendorado em /vendor, Apache 2.0).
-// Velas/barras/área + volume + MM9/21 + crosshair pontilhado com selo de data próprio.
+// Velas/barras/área + volume + crosshair pontilhado com selo de data próprio.
 // Eixo de preço 100% nativo da lib (ticks, último valor, crosshair): camada de
 // "preços redondos" própria foi removida — ela duplicava os ticks e cobria o crosshair.
 // Eixo de preço em pt-BR (124.000,00, não 124000.00). Mesma interface do canvas antigo.
@@ -48,7 +48,7 @@ export function createChart(cv, onHover) {
   const wrap = cv.parentElement;
   let chart = null;
   let pending = [];
-  let type = "candles", ma = false;
+  let type = "candles";
   const queue = (fn) => (chart ? fn(chart) : pending.push(fn));
   loadVendor().then(() => {
     chart = init(globalThis.LightweightCharts);
@@ -59,24 +59,12 @@ export function createChart(cv, onHover) {
   });
   return {
     draw: (...args) => queue((c) => c.draw(...args)),
-    redraw: () => queue((c) => c.redraw()),
     setType: (t) => {
       if (TYPES.includes(t)) {
         type = t;
         queue((c) => c.setType(t));
       }
     },
-    getType: () => type,
-    setMA: (on) => {
-      ma = !!on;
-      queue((c) => c.setMA(on));
-    },
-    getMA: () => ma,
-    setLevels: (lv) => queue((c) => c.setLevels(lv)),
-    setBase: (...args) => queue((c) => c.setBase(...args)),
-    shiftData: (...args) => queue((c) => c.shiftData(...args)),
-    onEdge: (cb) => queue((c) => c.onEdge(cb)),
-    refit: () => queue((c) => c.refit()),
   };
   function init(LC) {
     if (!LC) {
@@ -85,7 +73,7 @@ export function createChart(cv, onHover) {
       m.textContent = "Gráfico indisponível (lib não carregou).";
       wrap.appendChild(m);
       const noop = () => {};
-      return { draw: noop, redraw: noop, setType: noop, getType: () => "candles", setMA: noop, getMA: () => false, setLevels: noop, setBase: noop, shiftData: noop, onEdge: noop, refit: noop };
+      return { draw: noop, setType: noop };
     }
     cv.style.display = "none";
   const el = document.createElement("div");
@@ -105,8 +93,8 @@ export function createChart(cv, onHover) {
   new ResizeObserver(size).observe(wrap);
   size();
 
-  let type = "candles", ma = false, dd = 2, sig = "", builtFor = "", main = null;
-  let levels = null, levelKey = "", lastTimes = [], crossHidden = false;
+  let type = "candles", dd = 2, builtFor = "", main = null;
+  let lastTimes = [], crossHidden = false;
   const byTime = new Map();
   const syncCross = (hide) => {
     if (hide === crossHidden) return; // sem gráfico (MOEX/prata/erro): sem cruz, sem selo, sem epoch
@@ -115,45 +103,10 @@ export function createChart(cv, onHover) {
     chart.applyOptions({ crosshair: { mode: hide ? (LC.CrosshairMode?.Hidden ?? 2) : (LC.CrosshairMode?.Normal ?? 0) } });
   };
   // lastValueVisible:false no volume: a tag dele disputava o eixo com o preço (o volume
-  // já sai no cabeçalho, "Vol 17,54 K"). Mesma coisa nas MMs.
+  // já sai no cabeçalho, "Vol 17,54 K").
   const vol = chart.addSeries(LC.HistogramSeries, { priceScaleId: "", priceFormat: { type: "volume" }, crosshairMarkerVisible: false, lastValueVisible: false });
   chart.priceScale("").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-  const ma9 = chart.addSeries(LC.LineSeries, { color: "#ff9800", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-  const ma21 = chart.addSeries(LC.LineSeries, { color: "#9c27b0", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
 
-  // Linhas Compra (bid, azul) / Venda (ask, vermelha), estilo Trading Stock.
-  // Só há bid/ask p/ câmbio e cripto; resto passa null e some.
-  // SEM rótulo no eixo (axisLabelVisible:false, o default é true): a tag da linha caía
-  // em cima do tick nativo e da faixa do crosshair, e as três juntas (venda/preço/compra,
-  // sempre próximas) empilhavam em ~40px. A mesma informação e as mesmas cores ficam nos
-  // chips #bidask, no canto do gráfico, desenhados pela ui.
-  let levelLines = [];
-  function applyLevels() {
-    levelLines.forEach((l) => {
-      try {
-        main.removePriceLine(l);
-      } catch {}
-    });
-    levelLines = [];
-    if (levels && main) {
-      levelLines = [
-        main.createPriceLine({ price: levels.buy, color: "#2962ff", lineWidth: 1, lineStyle: 2, axisLabelVisible: false }),
-        main.createPriceLine({ price: levels.sell, color: "#F23645", lineWidth: 1, lineStyle: 2, axisLabelVisible: false }),
-      ];
-    }
-  }
-  // Linha da base do dia (fechamento anterior / abertura UTC), a mesma do mini e
-  // da coluna Var. Só em barras intraday: no diário ela repete o que a vela de
-  // abertura já mostra. Rótulo no eixo porque é uma referência do dia inteiro
-  // (a tag da bid/ask fica escondida de propósito, chart.js:125-128).
-  let baseLine = null, baseVal = null, baseTitle = "", baseKey = "", intraday = false;
-  function applyBase() {
-    try {
-      if (baseLine) main?.removePriceLine(baseLine);
-    } catch {}
-    baseLine = null;
-    if (baseVal && main && intraday) baseLine = main.createPriceLine({ price: baseVal, color: "#8a94a6", lineWidth: 1, lineStyle: 2, title: baseTitle });
-  }
   const prec = () => ({ type: "custom", minMove: 10 ** -dd, formatter: (p) => F(p, dd) });
   function mainSeries(kind) {
     if (main) chart.removeSeries(main);
@@ -166,47 +119,13 @@ export function createChart(cv, onHover) {
           : chart.addSeries(LC.AreaSeries, { lineColor: "#2962ff", lineWidth: 2, topColor: "rgba(41,98,255,.25)", bottomColor: "rgba(41,98,255,0)", crosshairMarkerVisible: false, priceFormat: prec(), priceLineColor: "#2962ff", priceLineStyle: 2 });
     return main;
   }
-  const sma = (times, vals, k) => {
-    if (vals.length < k) return [];
-    const out = [];
-    let acc = 0;
-    vals.forEach((v, n) => {
-      acc += v;
-      if (n >= k) acc -= vals[n - k];
-      if (n >= k - 1) out.push({ time: times[n], value: acc / k });
-    });
-    return out;
-  };
-
-  // Volta a vista p/ o range pedido (o fit do draw usa a mesma conta; pan/zoom do usuário desfaz).
-  function fitView() {
-    if (!lastPts.length || !lastTimes.length) return;
-    if (lastPts.visCount && lastPts.visCount < lastTimes.length) {
-      const to = lastTimes.length - 1 + 5; // janela pedida direto (fitContent é assíncrono e corria com o ajuste)
-      chart.timeScale().setVisibleLogicalRange({ from: to - lastPts.visCount, to });
-    } else {
-      chart.timeScale().fitContent();
-    }
-    clearRange(); // símbolo/range novo zera a seleção
-  }
-
-  function draw(pts, decimals = 2, fit = false) {
+  function draw(pts, decimals = 2) {
     dd = decimals;
     lastPts = pts;
     // A 1ª série da escala define o formato do eixo: MMs acompanham o prec() da principal.
-    ma9.applyOptions({ priceFormat: prec() });
-    ma21.applyOptions({ priceFormat: prec() });
     if (!pts.length) {
       main?.setData([]);
       vol.setData([]);
-      ma9.setData([]);
-      ma21.setData([]);
-      levels = null;
-      levelKey = "";
-      intraday = false;
-      applyLevels();
-      applyBase();
-      sig = "";
       syncCross(true);
       clearRange();
       return;
@@ -226,7 +145,6 @@ export function createChart(cv, onHover) {
     } else {
       showTime = false;
     }
-    intraday = showTime; // a base do dia só faz sentido com barras intraday na tela
     const data = pts.map((p, n) => {
       const time = times[n];
       byTime.set(time, p);
@@ -239,16 +157,6 @@ export function createChart(cv, onHover) {
         ? pts.map((p, n) => ({ time: times[n], value: p.v || 0, color: p.c >= (n ? pts[n - 1].c : p.c) ? "rgba(8,153,129,.5)" : "rgba(242,54,69,.5)" }))
         : [],
     );
-    const cs = pts.map((p) => p.c);
-    ma9.setData(ma ? sma(times, cs, 9) : []);
-    ma21.setData(ma ? sma(times, cs, 21) : []);
-    const nsig = `${pts.length}:${times[0]}:${times[times.length - 1]}:${kind}:${ma}`;
-    sig = nsig; // acompanha o dado; recentraliza SÓ quando a ui pede (símbolo/range novo)
-    if (fit) {
-      fitView();
-    }
-    applyLevels(); // recria na série nova; setLevels reaplica no tick
-    applyBase(); // idem: mainSeries() trocou a série e levou a linha junto
   }
 
   // Hover estilo Trading Stock: valores O/H/L/C vão p/ o cabeçalho (callback), nunca p/ dentro do gráfico.
@@ -385,25 +293,8 @@ export function createChart(cv, onHover) {
     if (r0) renderRange(); // linha acompanha o pan/zoom
   });
   return {
-    draw(pts, decimals, fit = false) {
-      draw(pts, decimals ?? dd, fit);
-    },
-    // Botão ⟲ do gráfico: reencaixa a vista no range atual sem refazer o hist.
-    refit: fitView,
-    // Troca o dataset mantendo a vista e deslocando-a em k barras (lazy-load p/ trás).
-    shiftData(pts, decimals, k) {
-      const r = chart.timeScale().getVisibleLogicalRange();
-      draw(pts, decimals ?? dd, false);
-      if (r && k) chart.timeScale().setVisibleLogicalRange({ from: r.from + k, to: r.to + k });
-    },
-    // Avisa quando a vista encosta na borda esquerda (pan pedindo mais história).
-    onEdge(cb) {
-      chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
-        if (r && lastPts.length && r.from < 5) cb();
-      });
-    },
-    redraw() {
-      size();
+    draw(pts, decimals) {
+      draw(pts, decimals ?? dd);
     },
     setType(t) {
       if (TYPES.includes(t)) {
@@ -411,29 +302,6 @@ export function createChart(cv, onHover) {
         draw(lastPts, dd);
       }
     },
-    getType: () => type,
-    setLevels(lv) {
-      const key = lv?.buy != null && lv?.sell != null ? `${lv.buy}/${lv.sell}` : "";
-      if (key === levelKey) return; // tick sem mudança não recria linha
-      levelKey = key;
-      levels = key ? lv : null;
-      applyLevels();
-    },
-    // Base do dia: preço (>0) + rótulo. Preço nulo esconde. Tick sem mudança
-    // não recria (mesma chave da setLevels).
-    setBase(price, title = "") {
-      const key = price > 0 ? `${price}/${title}` : "";
-      if (key === baseKey) return;
-      baseKey = key;
-      baseVal = key ? price : null;
-      baseTitle = title;
-      applyBase();
-    },
-    setMA(on) {
-      ma = !!on;
-      draw(lastPts, dd);
-    },
-    getMA: () => ma,
   };
 }
 }
