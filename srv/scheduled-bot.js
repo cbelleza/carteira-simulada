@@ -34,6 +34,9 @@ const DISCOVERY_MS = 300000;
 // chamadas viram ≤32 fetches no pior caso e a conta fecha. Com cache de barras
 // no DO, o teto só morde na 1ª rodada (fria).
 export const HIST_FETCH_BUDGET = 16;
+// Entradas novas por rodada: sem teto, o restart abre a cesta inteira de uma vez
+// e o custo ida+volta vira um prejuízo automático de abertura (~0,5% do notional).
+export const MAX_NEW_PER_ROUND = 2;
 const histTtlMs = (cfg) => (cfg.mode === "intraday" ? 5 * 60000 : 15 * 60000);
 const SERVER_MIN_INTERVAL_SEC = 60;
 const ROBOT_KEY = "robot";
@@ -400,6 +403,7 @@ export async function runScheduledBotRound(robot, {
     }
   }
 
+  let novasEntradas = 0;
   for (const { sym, ev, pb, q, market } of orderBuys(buys)) {
     if (!robot.sim.positions[sym] && cfg.maxPositions > 0 && Object.keys(robot.sim.positions).length >= cfg.maxPositions) {
       ev.blocked = "Limite de posições"; bump("Limite de posições"); continue;
@@ -410,12 +414,14 @@ export async function runScheduledBotRound(robot, {
     const room = Math.min(robot.sim.cash, classRoom(market), robotRoom());
     const value = Math.min(ev.valueBRL, room);
     if (!(value >= MIN_ORDER_BRL)) { ev.blocked = "Caixa baixo"; bump("Caixa baixo"); continue; }
+    if (!ev.addTo && novasEntradas >= MAX_NEW_PER_ROUND) { ev.blocked = "Limite de entradas na rodada"; bump("Limite de entradas na rodada"); continue; }
     const meta = { cur: currencyOf(sym, q), origin: "bot", reason: ev.reason, at: now };
     if (ev.action === "short") {
       if (!cfg.shortEnabled) { ev.blocked = "Short desativado"; bump("Short desativado"); continue; }
       const result = openShort(robot.sim, sym, value, pb, meta, costs);
       if (result.ok) {
         acts++; bump("Shorts");
+        if (!ev.addTo) novasEntradas++;
         logBot(robot, { t: now, sym, action: "short", detail: `R$ ${result.trade.valueBRL.toFixed(2)} · ${ev.reason}` });
       } else { ev.blocked = `Falha short: ${result.error}`; bump(`Falha short: ${result.error}`); }
       continue;
@@ -424,6 +430,7 @@ export async function runScheduledBotRound(robot, {
     if (result.ok) {
       if (ev.bounce) robot.sim.positions[sym].bounce = true;
       acts++; bump("Compras");
+      if (!ev.addTo) novasEntradas++;
       logBot(robot, { t: now, sym, action: "buy", detail: `R$ ${result.trade.valueBRL.toFixed(2)} · ${ev.reason}` });
     } else { ev.blocked = `Falha compra: ${result.error}`; bump(`Falha compra: ${result.error}`); }
   }

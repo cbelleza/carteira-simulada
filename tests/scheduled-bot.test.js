@@ -49,6 +49,29 @@ test("rodada server-side reusa evaluate + portfolio e registra operação simula
   assert.doesNotMatch(JSON.stringify(status), /BRAPI|TOKEN|tok/);
 });
 
+test("entradas novas limitadas por rodada: cesta monta escalonada, não tudo no restart", async () => {
+  const robot = newScheduledRobot();
+  robot.enabled = true;
+  robot.sim = newState(100000);
+  robot.cfg.markets = ["crypto"];
+  robot.watch = ["BTCUSD", "ETHUSD", "SOLUSD"];
+  robot.cls = { BTCUSD: "tv:BINANCE:BTCUSDT", ETHUSD: "tv:BINANCE:ETHUSDT", SOLUSD: "tv:BINANCE:SOLUSDT" };
+  const scores = { BTCUSD: 3, ETHUSD: 2, SOLUSD: 1 };
+  const result = await runScheduledBotRound(robot, {
+    now: NOW,
+    refreshWatchlistEnabled: false,
+    quoteProvider: async () => ({
+      BTCUSD: { p: 50000, cur: "USD" }, ETHUSD: { p: 3000, cur: "USD" }, SOLUSD: { p: 150, cur: "USD" },
+      USDBRL: { p: 5, cur: "BRL" }, EURBRL: { p: 5.5, cur: "BRL" },
+    }),
+    loadHist: async () => Array.from({ length: 30 }, () => ({ c: 100, h: 101, l: 99 })),
+    evaluateFn: ({ sym }) => ({ action: "buy", valueBRL: 1000, reason: "teste", score: scores[sym] }),
+  });
+  assert.equal(result.acts, 2, "só 2 entradas novas na 1ª rodada");
+  assert.deepEqual(Object.keys(robot.sim.positions).sort(), ["BTCUSD", "ETHUSD"]); // maiores scores primeiro
+  assert.equal(result.tally["Limite de entradas na rodada"], 1);
+});
+
 test("hist cripto server-side: klines direto na Binance, 1 subrequest", async (t) => {
   const called = [];
   t.mock.method(globalThis, "fetch", async (url) => {
