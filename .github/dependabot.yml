@@ -1,6 +1,12 @@
 version: 2
 updates:
+  # vite/wrangler fixados no package.json + lockfile versionado: o bump chega
+  # como PR para revisar o diff do lockfile (nada de `latest` no CI).
   - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly

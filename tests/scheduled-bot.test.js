@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { newState } from "../public/src/portfolio.js";
 import {
+  HIST_FETCH_BUDGET,
   ScheduledRobot,
   newScheduledRobot,
   runScheduledBotRound,
@@ -70,13 +71,14 @@ test("hist cripto server-side: klines direto na Binance, 1 subrequest", async (t
   assert.match(called[0], /data-api\.binance\.vision\/api\/v3\/klines\?symbol=BTCUSDT&interval=1d&limit=180/);
 });
 
-test("hist cripto server-side: Binance fora do ar cai pra cadeia do providers", async (t) => {
+test("hist cripto server-side: Binance fora do ar cai pro Yahoo diário (1 fetch, sem cadeia)", async (t) => {
   const hosts = [];
   t.mock.method(globalThis, "fetch", async (url) => {
     const parsed = new URL(url);
     hosts.push(parsed.hostname);
     if (parsed.hostname === "data-api.binance.vision") return { ok: false, status: 451, json: async () => ({}) };
-    return { ok: true, status: 200, headers: { get: () => "application/json" }, text: async () => JSON.stringify([[0, 1, 2, 0.5, 1.5]]) };
+    if (parsed.hostname === "query1.finance.yahoo.com") return { ok: true, status: 200, text: async () => JSON.stringify({ chart: { result: [{ timestamp: [0, 86400000], indicators: { quote: [{ open: [1, 2], high: [2, 3], low: [0.5, 1], close: [1.5, 2.5], volume: [1, 1] }] } }] } }) };
+    throw new Error("host inesperado no servidor: " + parsed.hostname);
   });
   const robot = newScheduledRobot();
   robot.enabled = true;
@@ -90,7 +92,50 @@ test("hist cripto server-side: Binance fora do ar cai pra cadeia do providers", 
     evaluateFn: () => ({ action: "buy", valueBRL: 1000, reason: "teste", score: 1 }),
   });
   assert.equal(result.acts, 1);
-  assert.deepEqual(hosts.slice(0, 2), ["data-api.binance.vision", "api.coingecko.com"]);
+  assert.deepEqual(hosts, ["data-api.binance.vision", "query1.finance.yahoo.com"]);
+});
+
+test("histórico persiste entre rodadas: rodada morna não rebusca, cache velho serve na falha", async () => {
+  const robot = newScheduledRobot();
+  robot.enabled = true;
+  robot.cfg.markets = ["crypto"];
+  robot.watch = ["BTCUSD"];
+  robot.cls.BTCUSD = "tv:BINANCE:BTCUSDT";
+  let calls = 0;
+  const opts = (now) => ({
+    now,
+    refreshWatchlistEnabled: false,
+    quoteProvider: async () => ({ BTCUSD: { p: 50000, cur: "USD" }, USDBRL: { p: 5, cur: "BRL" } }),
+    loadHist: async () => { calls++; return Array.from({ length: 30 }, () => ({ c: 100, h: 101, l: 99 })); },
+    evaluateFn: () => ({ action: "hold", reason: "teste", score: 0 }),
+  });
+  const r1 = await runScheduledBotRound(robot, opts(NOW));
+  const r2 = await runScheduledBotRound(robot, opts(NOW + 60000));
+  assert.equal(calls, 1, "segunda rodada dentro do TTL usa o cache do DO");
+  assert.equal(r2.histFetches, 0);
+  assert.equal(r2.historyCounts.BTCUSD, 30);
+  const r3 = await runScheduledBotRound(robot, opts(NOW + 16 * 60000));
+  assert.equal(calls, 2, "cache diário vence em 15min e rebusca");
+  assert.equal(r3.histFetches, 1);
+  assert.equal(r1.acts + r2.acts + r3.acts, 0);
+});
+
+test("teto de fetches de histórico por rodada protege o limite de subrequests", async () => {
+  const robot = newScheduledRobot();
+  robot.enabled = true;
+  robot.cfg.markets = ["crypto"];
+  robot.watch = Array.from({ length: 30 }, (_, i) => `C${i}USD`);
+  let calls = 0;
+  const result = await runScheduledBotRound(robot, {
+    now: NOW,
+    refreshWatchlistEnabled: false,
+    quoteProvider: async (syms) => Object.fromEntries(syms.map((s) => [s, { p: 10, cur: "USD" }])),
+    loadHist: async () => { calls++; return Array.from({ length: 30 }, () => ({ c: 100, h: 101, l: 99 })); },
+    evaluateFn: () => ({ action: "hold", reason: "teste", score: 0 }),
+  });
+  assert.equal(calls, HIST_FETCH_BUDGET);
+  assert.equal(result.histFetches, HIST_FETCH_BUDGET);
+  assert.equal(result.histTruncated, 30 - HIST_FETCH_BUDGET);
 });
 
 test("history failure diagnostic", async () => {

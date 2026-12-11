@@ -15,7 +15,7 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
-    "vite": "latest",
-    "wrangler": "latest"
+    "vite": "8.4.2",
+    "wrangler": "4.172.1"
   }
 }

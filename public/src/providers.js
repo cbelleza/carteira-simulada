@@ -7,6 +7,8 @@ import { FXS } from "./symbols.js";
 import { yahooDe, CFD_NAME } from "./yahoo.js";
 
 const MEM = new Map();
+// Brapi negou intraday 1x p/ este símbolo (só 1d com token): não reprova a cada range (espelho do trading-stock).
+const SO1D = new Set();
 // Tudo com timeout: fetch pendurado = app morto (skeleton "…" eterno).
 const fetchJ = (url, opts, ms = 15000) => fetch(url, { ...opts, signal: AbortSignal.timeout(ms) }).then((r) => r.json());
 // Guarda a Promise, não o resultado: 2 chamadores no mesmo instante (tick de
@@ -20,6 +22,9 @@ const cached = (k, ttl, fn) => {
     throw e;
   });
   MEM.set(k, { p, t: Date.now() });
+  // Sem poda o isolate do DO (24/7) acumula chave morta de cada watchlist que
+  // rodou: mesma régua do memo em srv/tvsearch.js.
+  if (MEM.size > 500) for (const [key, hit] of MEM) if (Date.now() - hit.t > 3600000) MEM.delete(key);
   return p;
 };
 
@@ -148,7 +153,7 @@ export async function resolve(state, s) {
 }
 
 // {simb: {p,v,pc,n,cur} | {err}} — nunca throw.
-export async function quotes(state, syms, force = false) {
+export async function quotes(state, syms, force = false, opts = {}) {
   const out = {};
   const fulls = await Promise.all(syms.map((s) => resolve(state, s)));
   const byRegion = {};
@@ -209,17 +214,21 @@ export async function quotes(state, syms, force = false) {
         got.add(pair[0]);
         out[pair[0]] = { p: row.d[2], v: row.d[4] ?? 0, pc: row.d[3] ?? 0, n: row.d[1] || null, cur: row.d[5] || null, ...keepBook(pair[0]) };
       });
-      await Promise.all(
-        pairs.filter((p) => !got.has(p[0]) && out[p[0]]?.p == null).map(async ([s, full]) => {
-          try {
-            const r = await fetchJ(`${TV}/symbol?symbol=${encodeURIComponent(full)}&fields=${TV_COLS.join(",")}`);
-            if (r?.close != null) out[s] = { p: r.close, v: r.change_abs ?? 0, pc: r.change ?? 0, n: r.description || null, cur: r.currency || null, ...keepBook(s) };
-            else if (out[s]?.p == null) out[s] = origemCfd(full) ? await cfdViaWorker(s, full) : { err: 1 };
-          } catch {
-            if (out[s]?.p == null) out[s] = { err: 1 };
-          }
-        }),
-      );
+      // Servidor (robô 24/7): sem sonda por símbolo — cada faltante custaria 1
+      // subrequest e a rodada estoura o teto da invocação antes do histórico.
+      if (!opts.noFallback) {
+        await Promise.all(
+          pairs.filter((p) => !got.has(p[0]) && out[p[0]]?.p == null).map(async ([s, full]) => {
+            try {
+              const r = await fetchJ(`${TV}/symbol?symbol=${encodeURIComponent(full)}&fields=${TV_COLS.join(",")}`);
+              if (r?.close != null) out[s] = { p: r.close, v: r.change_abs ?? 0, pc: r.change ?? 0, n: r.description || null, cur: r.currency || null, ...keepBook(s) };
+              else if (out[s]?.p == null) out[s] = origemCfd(full) ? await cfdViaWorker(s, full) : { err: 1 };
+            } catch {
+              if (out[s]?.p == null) out[s] = { err: 1 };
+            }
+          }),
+        );
+      }
     }),
   );
   await Promise.all(jobs);
@@ -229,19 +238,21 @@ export async function quotes(state, syms, force = false) {
   // 11/2026) e o batch rejeitado matava o fallback inteiro do lote. Cache
   // 15min por símbolo (B3 já tem delay; protege a cota). B3 pura vai sem
   // token; EUA/BDR/IBOV exigem token.
-  const miss = syms.filter((s, i) => out[s]?.err && fulls[i]);
-  const fullOf = (s) => fulls[syms.indexOf(s)].slice(3);
-  const batches = [miss.filter((s) => !needsBrapiToken(fullOf(s)))];
-  if (state.tok) batches.push(miss.filter((s) => needsBrapiToken(fullOf(s))));
-  await Promise.all(batches.flat().map(async (s) => {
-    try {
-      const bq = await cached(
-        "bq:" + brapiSymbolFor(fullOf(s)),
-        300000,        () => fetchJ(`${BR}/${brapiSymbolFor(fullOf(s))}?range=5d&interval=1d${tokQ(state.tok)}`).then((r) => brapiQuotes(r, [s])),
-      );
-      if (bq[s]) out[s] = { ...bq[s], ...(out[s]?.ask ? { bid: out[s].bid, ask: out[s].ask } : {}) };
-    } catch {}
-  }));
+  if (!opts.noFallback) {
+    const miss = syms.filter((s, i) => out[s]?.err && fulls[i]);
+    const fullOf = (s) => fulls[syms.indexOf(s)].slice(3);
+    const batches = [miss.filter((s) => !needsBrapiToken(fullOf(s)))];
+    if (state.tok) batches.push(miss.filter((s) => needsBrapiToken(fullOf(s))));
+    await Promise.all(batches.flat().map(async (s) => {
+      try {
+        const bq = await cached(
+          "bq:" + brapiSymbolFor(fullOf(s)),
+          300000,        () => fetchJ(`${BR}/${brapiSymbolFor(fullOf(s))}?range=5d&interval=1d${tokQ(state.tok)}`).then((r) => brapiQuotes(r, [s])),
+        );
+        if (bq[s]) out[s] = { ...bq[s], ...(out[s]?.ask ? { bid: out[s].bid, ask: out[s].ask } : {}) };
+      } catch {}
+    }));
+  }
   return out;
 }
 
@@ -296,7 +307,7 @@ async function fetchCoinGeckoKlines(symbol, limit) {
     .map(([t, o, h, l, c]) => [t, String(o), String(h), String(l), String(c), "0"]);
 }
 
-async function fetchYahooCryptoKlines(symbol, limit) {
+export async function fetchYahooCryptoKlines(symbol, limit) {
   const base = symbol.toUpperCase().replace(/(USDT|USD)$/, "");
   const yahooSymbol = `${base}-USD`;
   const response = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?range=3mo&interval=1d`, {
@@ -396,12 +407,16 @@ async function histUncached(state, sym = state.sel) {
     let [rng, intv] = FREE.includes(R.b3[0]) ? R.b3 : ["3mo", "1d"];
     // Free: EUA/BDR/IBOV (com token) só aceitam interval=1d — 15m é plano pago (B3 pura aceita)
     if (intv !== "1d" && needsBrapiToken(full)) intv = "1d";
+    if (SO1D.has(bsym)) intv = "1d"; // fallback já descoberto: não repete o 15m negado
     const msgOf = (x) => String(x?.code || "") + " " + String(x?.message || "");
     const url = (iv) => `${BR}/${bsym}?range=${rng}&interval=${iv}${tokQ(state.tok)}`;
     let r = await fetchJ(url(intv));
     // Com token o free nega intraday (INVALID_INTERVAL, só 1d) mesmo em B3 pura —
     // sem token a mesma B3 aceita 15m. Retry 1x com 1d em vez de falhar o gráfico.
-    if (r?.error && /invalid_interval/i.test(msgOf(r)) && intv !== "1d") r = await fetchJ(url("1d"));
+    if (r?.error && /invalid_interval/i.test(msgOf(r)) && intv !== "1d") {
+      SO1D.add(bsym);
+      r = await fetchJ(url("1d"));
+    }
     if (r?.error) {
       // Brapi passou a exigir token em várias B3 puras (ex. BPAC11 10/2026: MISSING_TOKEN sem token).
       // Sem isso cai no "Falha ao carregar" genérico e parece bug de range.

@@ -30,9 +30,9 @@ if porta_ocupada; then
   echo "  kill -TERM -- -\$(ps -o pgid= -p <PID> | tr -d ' ')" >&2
   exit 1
 fi
-# wrangler é devDependency (binário local, sem `npx @latest` baixando a cada
-# boot); sem node_modules ele instala a versão mais recente antes de subir.
-[ -x node_modules/.bin/wrangler ] || npm update --no-package-lock
+# wrangler é devDependency fixada (binário local, sem `npx @latest` baixando a
+# cada boot); sem node_modules ele instala do lockfile antes de subir.
+[ -x node_modules/.bin/wrangler ] || npm ci --no-audit --no-fund
 # wrangler dev exige assets.directory (dist/) mesmo em dev; clone novo não tem dist/.
 [ -f dist/index.html ] || npm run build
 # Worker com grupo próprio (setsid): o trap mata o GRUPO — `kill`/`pkill` no PID

@@ -88,6 +88,7 @@ export async function discoverWatchlist(market = "all", fetchImpl = fetch) {
         method: "POST",
         headers: { "Content-Type": "text/plain" }, // CORS-safelisted, igual às cotações
         body: JSON.stringify(SCANS[k].body),
+        signal: AbortSignal.timeout(15000), // sem prazo, scanner pendurado trava a rodada/boot
       });
       if (!r.ok) return [];
       return (await r.json())?.data || [];

@@ -66,10 +66,28 @@ function cssBloqueanteEmDev(caminho) {
   };
 }
 
+function hostCanonicoLocal() {
+  return {
+    name: "host-canonico-local",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const h = req.headers.host || "";
+        if (h.startsWith("127.0.0.1") && !(req.url || "").startsWith("/api/")) {
+          const porta = h.split(":")[1] || "5173";
+          res.writeHead(302, { location: `http://localhost:${porta}${req.url}` });
+          return res.end();
+        }
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig(({ command }) => ({
   root: "public",
   publicDir: false,
-  plugins: [cssBloqueanteEmDev(""), devEnv()],
+  plugins: [cssBloqueanteEmDev(""), devEnv(), hostCanonicoLocal()],
   build: {
     outDir: "../dist",
     emptyOutDir: true,

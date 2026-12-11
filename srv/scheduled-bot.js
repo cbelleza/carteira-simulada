@@ -23,11 +23,18 @@ import {
 import { marketOf, normalizeMarkets, sessionStatus } from "../public/src/market.js";
 import { norm } from "../public/src/symbols.js";
 import { composeWatchlist, discoverWatchlist } from "../public/src/discovery.js";
-import { bnSym, hist, quotes } from "../public/src/providers.js";
+import { bnSym, fetchYahooCryptoKlines, hist, quotes } from "../public/src/providers.js";
 import { BN, RANGES, TV_MAP } from "../public/src/config.js";
 
 const FRESH_MS = 600000;
 const DISCOVERY_MS = 300000;
+// Teto de fetches de histórico por rodada: a invocação free tem 50 subrequests
+// somando discovery (~3) + quotes (~5) + histórico. Conta FETCHES, não chamadas:
+// símbolo cripto com Binance fora gasta 2 (direto + fallback Yahoo), então 16
+// chamadas viram ≤32 fetches no pior caso e a conta fecha. Com cache de barras
+// no DO, o teto só morde na 1ª rodada (fria).
+export const HIST_FETCH_BUDGET = 16;
+const histTtlMs = (cfg) => (cfg.mode === "intraday" ? 5 * 60000 : 15 * 60000);
 const SERVER_MIN_INTERVAL_SEC = 60;
 const ROBOT_KEY = "robot";
 const MARKETS = new Set(["all", "crypto", "b3", "us", "cfd", "none"]);
@@ -106,6 +113,7 @@ export function newScheduledRobot(initialCash = INITIAL_CASH) {
     cls: {},
     quotes: {},
     quoteTs: {},
+    histCache: {},
     fx: null,
     fxTs: null,
     tok: "",
@@ -184,22 +192,35 @@ export async function runScheduledBotRound(robot, {
   robot.cfg = cfg;
   const costs = costsOf(cfg);
   const marketOfSym = (sym) => marketOf(sym, robot.cls[sym]);
-  const getQuotes = quoteProvider || ((syms) => quotes(robot, syms, true));
+  // Servidor: sem sonda por símbolo nem fallback Brapi por faltante — cada um
+  // custaria 1 subrequest e a rodada estoura o teto antes do histórico.
+  const getQuotes = quoteProvider || ((syms) => quotes(robot, syms, true, { noFallback: true }));
+  let histFetchCount = 0; // fetches de histórico nesta rodada (o loop conta a 1ª chamada; o fallback Yahoo conta a sua)
   const histFor = loadHist || (async (sym) => {
     const pair = bnSym(robot.cls?.[sym]?.slice(3));
+    const [interval, lim0] = RANGES[modePreset(cfg.mode).range].bn;
+    const lim = Math.min(1000, lim0 * 2);
     if (pair) {
+      const asBars = (rows) => rows.map((k) => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }));
       // Server-side: klines direto (1 subrequest). A cadeia CG→Yahoo→Binance do browser
-      // queimava até 4/símbolo e estourava o teto da invocação antes do fim da fila.
+      // queimava até 4/símbolo e estourava o teto da invocação antes do fim da fila;
+      // aqui o fallback é UM fetch (Yahoo diário) e só no modo diário.
       try {
-        const [interval, lim0] = RANGES[modePreset(cfg.mode).range].bn;
-        const res = await fetch(`${BN}/klines?symbol=${encodeURIComponent(pair)}&interval=${interval}&limit=${Math.min(1000, lim0 * 2)}`, { signal: AbortSignal.timeout(15000) });
+        const res = await fetch(`${BN}/klines?symbol=${encodeURIComponent(pair)}&interval=${interval}&limit=${lim}`, { signal: AbortSignal.timeout(15000) });
         if (!res.ok) throw new Error(`klines ${pair}: HTTP ${res.status}`);
         const rows = await res.json();
         if (!Array.isArray(rows) || !rows.length) throw new Error(`klines ${pair}: sem candles`);
-        return rows.map((k) => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }));
+        return asBars(rows);
       } catch (error) {
         if (/too many subrequests/i.test(error instanceof Error ? error.message : String(error))) throw error;
-        // falha de fonte (símbolo inválido/geo/429): cai pra cadeia completa do providers abaixo
+        if (interval !== "1d") return null;
+        try {
+          histFetchCount++;
+          return asBars(await fetchYahooCryptoKlines(pair, lim));
+        } catch (yahooError) {
+          if (/too many subrequests/i.test(yahooError instanceof Error ? yahooError.message : String(yahooError))) throw yahooError;
+          return null;
+        }
       }
     }
     return hist({ cls: robot.cls, tok: robot.tok || "", range: modePreset(cfg.mode).range, sel: sym }, sym);
@@ -237,26 +258,52 @@ export async function runScheduledBotRound(robot, {
   const histQueue = robot.watch.filter((sym) =>
     sessionStatus(sym, robot.cls[sym], new Date(now)).open &&
     (robot.sim.positions[sym] || cfg.markets.includes(marketOfSym(sym))));
+  // Barras persistem no DO entre rodadas: rodada morna não rebusca o que já tem
+  // (diário vale 15min, intraday 15m vale 5min). Cache velho serve se o fetch da
+  // vez falhar — indicador defasado é melhor que "sem histórico" do nada.
+  robot.histCache ||= {};
+  const vivos = new Set(syms);
+  for (const sym of Object.keys(robot.histCache)) if (!vivos.has(sym)) delete robot.histCache[sym];
+  const histTtl = histTtlMs(cfg);
   const histMap = new Map();
   const historyErrors = [];
   const historyEmpty = [];
   const historyCounts = {};
   let histCursor = 0;
+  let histTruncated = 0;
   await Promise.all(Array.from({ length: Math.min(4, histQueue.length) }, async () => {
     while (histCursor < histQueue.length) {
       const sym = histQueue[histCursor++];
+      const cached = robot.histCache[sym];
+      const cachedBars = cached?.bars?.length ? cached.bars : null;
+      const fresco = cachedBars && cached.mode === cfg.mode && now - cached.at < histTtl;
+      if (fresco) {
+        historyCounts[sym] = cachedBars.length;
+        histMap.set(sym, cachedBars);
+        continue;
+      }
+      if (histFetchCount >= HIST_FETCH_BUDGET) {
+        histTruncated++;
+        if (cachedBars) { historyCounts[sym] = cachedBars.length; histMap.set(sym, cachedBars); }
+        else { historyEmpty.push(sym); histMap.set(sym, null); }
+        continue;
+      }
+      histFetchCount++;
       try {
         const bars = await histFor(sym);
         if (!bars?.length) {
           historyEmpty.push(sym);
-          histMap.set(sym, null);
+          if (cachedBars) { historyCounts[sym] = cachedBars.length; histMap.set(sym, cachedBars); }
+          else histMap.set(sym, null);
         } else {
+          robot.histCache[sym] = { bars, at: now, mode: cfg.mode };
           historyCounts[sym] = bars.length;
           histMap.set(sym, bars);
         }
       } catch (error) {
         historyErrors.push({ sym, error: safeError(error) });
-        histMap.set(sym, null);
+        if (cachedBars) { historyCounts[sym] = cachedBars.length; histMap.set(sym, cachedBars); }
+        else histMap.set(sym, null);
       }
     }
   }));
@@ -387,6 +434,8 @@ export async function runScheduledBotRound(robot, {
     historyErrors,
     historyEmpty,
     historyCounts,
+    histFetches: histFetchCount,
+    histTruncated,
     quoteCount: syms.filter((sym) => fetched[sym]?.p > 0).length,
     histQueueCount: histQueue.length,
   };
@@ -453,6 +502,7 @@ export class ScheduledRobot {
       cls: sanitizeCls(stored.cls),
       quotes: stored.quotes || {},
       quoteTs: stored.quoteTs || {},
+      histCache: (stored.histCache && typeof stored.histCache === "object") ? stored.histCache : {},
       lastEvals: stored.lastEvals || {},
       botLog: Array.isArray(stored.botLog) ? stored.botLog.slice(-50) : [],
       tok: this.env.BRAPI_API_TOKEN || "",

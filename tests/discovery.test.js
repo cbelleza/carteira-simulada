@@ -50,6 +50,11 @@ describe("discoverWatchlist", () => {
     assert.ok(calls.some((u) => u.includes("/brazil/scan")));
     assert.ok(calls.some((u) => u.includes("/america/scan")));
   });
+  it("fetch tem timeout: scanner pendurado não trava boot/rodada", async () => {
+    let optsSeen = null;
+    await discoverWatchlist("crypto", async (url, opts) => { optsSeen = opts; return { ok: true, json: async () => ({ data: [] }) }; });
+    assert.ok(optsSeen?.signal instanceof AbortSignal, "discovery precisa de AbortSignal.timeout");
+  });
   it("nada veio = null (chamador usa monitor padrão)", async () => {
     assert.equal(await discoverWatchlist("all", async () => ({ ok: true, json: async () => ({ data: [] }) })), null);
     assert.equal(await discoverWatchlist("all", async () => { throw new Error("x"); }), null);

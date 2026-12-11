@@ -90,6 +90,19 @@ describe("quotes com scanner morto", () => {
     assert.equal(q.IBOV2?.p, 191914.43, "com token o IBOV sai: " + JSON.stringify(q.IBOV2));
     assert.ok(url.includes("token=T"), "manda o token: " + url);
   });
+  it("noFallback (servidor): sem sonda por símbolo nem Brapi — faltante custaria 1 subrequest cada", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (u) => {
+      const url = String(u);
+      urls.push(url);
+      if (url.includes("scanner.tradingview.com")) throw new Error("bloqueado");
+      return { json: async () => ({ results: [{ symbol: "PETR4", regularMarketPrice: 54.55 }] }) };
+    });
+    const st = { cls: { PETR4: "tv:BMFBOVESPA:PETR4" }, tok: "" };
+    const q = await quotes(st, ["PETR4"], true, { noFallback: true });
+    assert.ok(!q.PETR4?.p, "sem fallback o faltante não sai pela Brapi/sonda");
+    assert.ok(urls.every((u) => !u.includes("/symbol?") && !u.includes("brapi.dev")), "nenhuma sonda/Brapi: " + urls.join(" | "));
+  });
   it("free da Brapi = 1 ativo por request: fallback cai 1x por símbolo (sem batch vírgula)", async (t) => {
     const urls = [];
     t.mock.method(globalThis, "fetch", async (u) => {
@@ -282,6 +295,22 @@ describe("hist índices EUA", () => {
     await hist(st, "IBM").catch(() => {});
     assert.ok(url.includes("interval=1d"), "força 1d, pediu: " + url);
     assert.ok(url.includes("range=5d"), "mantém range 5d, pediu: " + url);
+  });
+  it("Brapi negou 15m uma vez: próxima range vai direto de 1d (SO1D lembrado)", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (u) => {
+      const url = String(u);
+      urls.push(url);
+      if (url.includes("interval=15m")) return { json: async () => ({ error: true, code: "INVALID_INTERVAL", message: "only 1d" }) };
+      return { json: async () => brapi([]) };
+    });
+    const st = { cls: { VALE3: "tv:BMFBOVESPA:VALE3" }, range: "1D", tok: "T" };
+    await hist(st, "VALE3").catch(() => {});
+    assert.equal(urls.filter((u) => u.includes("interval=15m")).length, 1, "1ª range reprova o 15m e cai p/ 1d: " + urls.join(" | "));
+    urls.length = 0;
+    const st2 = { cls: { VALE3: "tv:BMFBOVESPA:VALE3" }, range: "1W", tok: "T" };
+    await hist(st2, "VALE3").catch(() => {});
+    assert.ok(urls.length >= 1 && urls.every((u) => !u.includes("interval=15m")), "2ª range não repete o 15m negado: " + urls.join(" | "));
   });
   it("PETR4 1W mantém 15m (B3 pura aceita no free)", async (t) => {
     let url = "";

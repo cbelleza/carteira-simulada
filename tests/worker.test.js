@@ -22,6 +22,14 @@ describe("worker fetch", () => {
     assert.equal(await e.text(), "window.__ENV={};");
   });
 
+  it("127.0.0.1 em navegação GET redireciona p/ localhost (localStorage único); /api não", async () => {
+    const nav = await worker.fetch(new Request("http://127.0.0.1:8788/algum/caminho?x=1"), fakeEnv());
+    assert.equal(nav.status, 302);
+    assert.equal(nav.headers.get("location"), "http://localhost:8788/algum/caminho?x=1");
+    const api = await worker.fetch(new Request("http://127.0.0.1:8788/api/health"), fakeEnv());
+    assert.notEqual(api.status, 302, "/api nunca redireciona (fetch quebraria)");
+  });
+
   it("POST cross-origin é barrado antes do robô", async () => {
     const r = await worker.fetch(req("/api/server-robot/start", {
       method: "POST", headers: { origin: "https://evil.test" }, body: "{}",

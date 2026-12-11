@@ -59,6 +59,12 @@ export default {
     const url = new URL(req.url);
     const p = url.pathname;
     const M = req.method;
+    // Loopback canônico: localStorage é por host — abrir por 127.0.0.1 mostrava
+    // outra carteira local (vazia). Só navegação GET fora de /api.
+    if (M === "GET" && url.hostname === "127.0.0.1" && !p.startsWith("/api/")) {
+      url.hostname = "localhost";
+      return Response.redirect(url.href, 302);
+    }
     if (p.startsWith("/api/") && rateLimited(req.headers.get("cf-connecting-ip") || "local")) return apiErr(req, 429, "muitas_requisicoes");
     if (M !== "GET" && M !== "HEAD") {
       const o = req.headers.get("origin");

@@ -830,16 +830,21 @@ async function serverRobotRequest(action = "status", body = {}) {
     method: action === "status" ? "GET" : "POST",
     headers: { ...(action === "status" ? {} : { "Content-Type": "application/json" }), ...(robotTok ? { "x-robot-token": robotTok } : {}) },
     body: action === "status" ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
   return data;
 }
 
+let robotPollInFlight = false;
+
 async function renderServerRobot() {
+  if (robotPollInFlight) return null; // poll de 15s com resposta lenta não empilha
+  robotPollInFlight = true;
   const button = $("btn-autopilot");
   const output = $("server-bot-status");
-  if (!button || !output) return null;
+  if (!button || !output) { robotPollInFlight = false; return null; }
   try {
     const server = await serverRobotRequest();
     serverState = server;
@@ -882,6 +887,8 @@ async function renderServerRobot() {
   } catch (error) {
     output.textContent = `Servidor indisponível: ${error instanceof Error ? error.message : String(error)}`;
     return null;
+  } finally {
+    robotPollInFlight = false;
   }
 }
 
@@ -921,7 +928,7 @@ renderAll();
 await refreshQuotes(true);
 loadChart();
 setInterval(() => { if (!document.hidden) refreshQuotes(); }, 20000);
-setInterval(() => renderServerRobot(), 15000);
+setInterval(() => { if (!document.hidden) renderServerRobot(); }, 15000);
 renderServerRobot();
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;

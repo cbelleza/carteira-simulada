@@ -15,7 +15,7 @@ Responder em português, curto e direto. Projeto irmão do `trading-stock` (mesm
 - Botão único “Rodar 24/7 no servidor (simulado)” / “Parar robô no servidor” inicia/para job server-side; `?auto=1` inicia (opt-in explícito; padrão desligado; `enabled` persistido no Durable Object; browser não mantém robô automático).
 - `npm test` (node:test, zero deps — núcleo puro + `providers` herdado) · `npm run check` (syntax de worker|srv|public|tests|scripts) · `npm run smoke` (GET root/sw + hash PWA; `SMOKE_URL` personaliza).
 - Segredo local: `BRAPI_API_TOKEN` opcional em `.dev.vars`. Browser `/env.js` = `{}`; token do usuário vai no campo da tela `cs-tok`. Robô 24/7 server-side pode usar secret server `BRAPI_API_TOKEN`; nunca serve token ao browser.
-- CI (`.github/workflows/ci.yml`): test+check+build em PR; push em `master` publica **se** `CLOUDFLARE_API_TOKEN` existir, senão só valida (`SKIP_VALIDATE=1`/`SKIP_BUILD=1` p/ não repetir o que o CI acabou de fazer). Deploy exige secret `CLOUDFLARE_API_TOKEN`.
+- CI (`.github/workflows/ci.yml`): test+check+build em PR; push em `master` publica **se** `CLOUDFLARE_API_TOKEN` existir, senão só valida (`SKIP_VALIDATE=1`/`SKIP_BUILD=1` p/ não repetir o que o CI acabou de fazer). Deploy exige secret `CLOUDFLARE_API_TOKEN`. Deps pinadas com lockfile versionado (`npm ci` no CI; nada de `latest`), actions pinadas por SHA; bump é PR do Dependabot.
 - Dev: uma escrita por arquivo — cada escrita é um evento HMR e editar `public/index.html` recarrega a página inteira. Agrupar o diff numa passada por arquivo.
 
 ## Mapa
@@ -29,6 +29,7 @@ Responder em português, curto e direto. Projeto irmão do `trading-stock` (mesm
 
 ## Invariantes
 - **Só simulado.** Robô desligado por padrão; nenhuma regra promete lucro — copy mantém o disclaimer educacional.
+- **Teto de subrequests da rodada server-side (free: 50/invocação):** barras em cache no DO (`histCache`, diário 15min/intraday 5min, cache velho serve na falha do fetch), máximo `HIST_FETCH_BUDGET` (16 fetches — o fallback Yahoo conta junto) de histórico por rodada (`histTruncated` no resumo), cripto direto Binance→Yahoo diário (sem cadeia CG/Binance-duplo no servidor) e cotações com `noFallback` (sem sonda `/symbol` nem Brapi por faltante). Sem isso a rodada estourava o teto e os primeiros ativos voltavam "Too many subrequests".
 - Dinheiro interno sempre em BRL: ativo USD converte na entrada via `priceBRL` (fx = bid AwesomeAPI USDBRL, buscado sempre, com a mesma validade de 10 min do preço). **Sem fx fresco, ativo USD não opera** (preço BRL = null, nunca chute). Preço médio guardado já é em BRL.
 - Compra é **por valor em R$** (`qty = valor ÷ preço`); venda é por quantidade/%/tudo. PM recalcula na compra e **não muda na venda**; realizado = `(preço − PM) × qty`. Erro de validação não muta estado (saldo insuficiente, qty > posição) — coberto em `tests/portfolio.test.js`.
 - Execução (manual ou robô) exige cotação **fresca** (≤10 min); preço velho/ausente = não opera e fica visível na tela com horário. LAST-good pinta o monitor, mas não conta como cotação operável velha demais. Compra manual também respeita `MIN_ORDER_BRL`; o painel usa os mesmos limites do HTML (stop 1–50%, alvo 1–100%, máx. 20 posições).
