@@ -122,16 +122,3 @@ export function loadBotLog() {
   return Array.isArray(l) ? l.filter((x) => x && x.sym && x.action).slice(-50) : [];
 }
 export const saveBotLog = (l) => save("cs-botlog", l.slice(-50));
-
-export const loadTok = () => {
-  try {
-    return localStorage.getItem("cs-tok") || "";
-  } catch {
-    return "";
-  }
-};
-export const saveTok = (t) => {
-  try {
-    t ? localStorage.setItem("cs-tok", t) : localStorage.removeItem("cs-tok");
-  } catch {}
-};

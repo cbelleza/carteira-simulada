@@ -14,7 +14,7 @@ Responder em português, curto e direto. Projeto irmão do `trading-stock` (mesm
 - `npm run dev:w` (Worker em :8788, sem D1; Durable Object server robot + alarmes locais).
 - Botão único “Rodar 24/7 no servidor (simulado)” / “Parar robô no servidor” inicia/para job server-side; `?auto=1` inicia (opt-in explícito; padrão desligado; `enabled` persistido no Durable Object; browser não mantém robô automático).
 - `npm test` (node:test, zero deps — núcleo puro + `providers` herdado) · `npm run check` (syntax de worker|srv|public|tests|scripts) · `npm run smoke` (GET root/sw + hash PWA; `SMOKE_URL` personaliza).
-- Segredo local: `BRAPI_API_TOKEN` opcional em `.dev.vars`. Browser `/env.js` = `{}`; token do usuário vai no campo da tela `cs-tok`. Robô 24/7 server-side pode usar secret server `BRAPI_API_TOKEN`; nunca serve token ao browser.
+- Segredo local: `BRAPI_API_TOKEN` opcional em `.dev.vars` (o mesmo do `trading-stock`, copiado pro secret do Worker). Browser `/env.js` = `{}` em prod (dev injeta via plugin do Vite); **sem campo de token na tela** — token só no servidor (robô); no browser, B3 parcial sem token e EUA/BDR/IBOV sem histórico de gráfico.
 - CI (`.github/workflows/ci.yml`): test+check+build em PR; push em `master` publica **se** `CLOUDFLARE_API_TOKEN` existir, senão só valida (`SKIP_VALIDATE=1`/`SKIP_BUILD=1` p/ não repetir o que o CI acabou de fazer). Deploy exige secret `CLOUDFLARE_API_TOKEN`. Deps pinadas com lockfile versionado (`npm ci` no CI; nada de `latest`), actions pinadas por SHA; bump é PR do Dependabot.
 - Dev: uma escrita por arquivo — cada escrita é um evento HMR e editar `public/index.html` recarrega a página inteira. Agrupar o diff numa passada por arquivo.
 

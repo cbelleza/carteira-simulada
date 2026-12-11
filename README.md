@@ -105,7 +105,7 @@ Fora de escopo agora, por desenho: `bot.js:evaluate()` devolve a **decisão pura
 | Histórico B3 | Brapi (parcial sem token; EUA/BDR/IBOV só com token gratuito) | — | ~15 min |
 | Busca de símbolo e CFD (Brent/WTI/gás) | Worker (`/api/tssearch`, `/api/tsq` via Yahoo) | — | — |
 
-Token Brapi gratuito (opcional, [brapi.dev](https://brapi.dev)): cole no campo “Token Brapi” no topo — fica só neste navegador. Sem ele, cotação vem igual; o gráfico de EUA/BDR/IBOV (e de várias B3 puras desde 10/2026) mostra o aviso em vez de falhar. Em dev, `BRAPI_API_TOKEN` no `.dev.vars` também vale (plugin do Vite); em produção o Worker não serve token para visitante. Robô 24/7 server-side pode usar secret server `BRAPI_API_TOKEN`.
+Token Brapi: **só no servidor** (secret `BRAPI_API_TOKEN` do Worker, o mesmo do `trading-stock`) — não há campo de token na tela. No browser a cotação vem igual; o gráfico de EUA/BDR/IBOV (e de várias B3 puras desde 10/2026) mostra o aviso em vez de falhar. Em dev, `BRAPI_API_TOKEN` no `.dev.vars` também vale (plugin do Vite injeta no `/env.js` local); em produção o Worker não serve token para visitante. Robô 24/7 server-side usa o secret server `BRAPI_API_TOKEN`.
 
 ## Estrutura
 

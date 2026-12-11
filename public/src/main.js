@@ -8,7 +8,7 @@ import { connectMiniTicker } from "./live.js";
 import { buyByValue, sellQty, valuation, priceBRL, currencyOf, newState, MIN_ORDER_BRL, addValueBRL, openShort, coverShortQty } from "./portfolio.js";
 import { modePreset, BOT_MODES, DEFAULT_BOT_CFG } from "./bot.js";
 import { sessionStatus, marketOf, normalizeMarkets, marketsForChoice, choiceForMarkets, MARKET_LABELS } from "./market.js";
-import { loadState, saveState, loadWatch, loadWatchAuto, saveWatch, loadCls, saveCls, loadBotCfg, saveBotCfg, safeBotConfig, loadBotLog, saveBotLog, loadTok, saveTok, loadCapital, saveCapital } from "./store.js";
+import { loadState, saveState, loadWatch, loadWatchAuto, saveWatch, loadCls, saveCls, loadBotCfg, saveBotCfg, safeBotConfig, loadBotLog, saveBotLog, loadCapital, saveCapital } from "./store.js";
 import { WATCH_PRESETS, universeFor } from "./discovery.js";
 
 const $ = (id) => document.getElementById(id);
@@ -52,7 +52,7 @@ if (!botCfg.enabled && loadWatchAuto()) {
 
 const st = {
   cls: loadCls(),
-  tok: loadTok() || window.__ENV?.BRAPI_API_TOKEN || "",
+  tok: window.__ENV?.BRAPI_API_TOKEN || "", // sem campo de token: prod {} (só dev injeta via Vite); robô usa secret do servidor
   range: localStorage.getItem("cs-range") || "3M",
   sel: watch[0],
   quotes: {},
@@ -414,7 +414,7 @@ async function loadChart() {
     if (seq !== chartSeq) return;
     chart.draw([], dec(sym));
     const msg = e === "token"
-      ? "Gráfico deste ativo pede token Brapi gratuito (campo no topo)."
+      ? "Histórico deste ativo exige token Brapi (só no servidor) — cotação segue no monitor."
       : "Sem histórico gratuito para este ativo — cotação segue no monitor.";
     $("chart-status").textContent = msg;
     $("chart-status").className = "status err";
@@ -764,12 +764,6 @@ $("capital").addEventListener("blur", async () => {
   paintCapital(); // formata já; o reset (rede) não segura o campo
   await resetSimulation(capital);
   paintCapital();
-});
-$("tok").value = loadTok();
-$("tok").addEventListener("change", (e) => {
-  st.tok = e.target.value.trim();
-  saveTok(st.tok);
-  loadChart();
 });
 $("buy-value").addEventListener("input", (e) => {
   const el = e.target;

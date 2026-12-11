@@ -88,9 +88,6 @@ button.autopilot[aria-pressed="true"]::before { background: currentColor; }
 .conn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .conn.on { color: var(--up); }
 .conn.off { color: var(--dn); }
-.tokbox summary { font-size: 13px; font-weight: 600; cursor: pointer; padding: 8px 4px; }
-.tokbox input { width: 210px; margin-top: 4px; }
-
 .kpis {
   display: grid; grid-template-columns: repeat(6, 1fr);
   background: var(--card); border: 1px solid var(--line); border-radius: 14px;
