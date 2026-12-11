@@ -142,7 +142,7 @@
           <label class="cfg-check" title="Se desligado, em regime de baixa não abre short. Short já aberto pode ser coberto."><input id="cfg-short" type="checkbox"> Permitir short</label>
           <label title="Quanto do patrimônio o robô pode ter investido no total (não só caixa). Ajustável mesmo com o robô rodando.">Alocação robô %<input id="cfg-robot-budget" type="number" min="1" max="1000" step="5"></label>
           <label>Cooldown (min)<input id="cfg-cooldown" type="number" min="0" step="5"></label>
-          <label>Rodada (seg)<input id="cfg-interval" type="number" min="15" step="5"></label>
+          <label>Rodada (seg, mín. 60 no servidor)<input id="cfg-interval" type="number" min="60" max="3600" step="5"></label>
           <label>Vol. máx. (%)<input id="cfg-vol" type="number" min="1" max="100" step="0.5"></label>
         </div>
         <label class="field">Mercado do robô

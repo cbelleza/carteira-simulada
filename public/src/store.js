@@ -111,6 +111,7 @@ export function loadBotCfg() {
   const cfg = { ...DEFAULT_BOT_CFG, ...(c && typeof c === "object" ? c : {}), mode, markets: normalizeMarkets(c?.markets) };
   if (cfg.maxPositions === 6) cfg.maxPositions = 0; // migra o default antigo p/ automático
   if (cfg.atrStopMult === 0) cfg.atrStopMult = DEFAULT_BOT_CFG.atrStopMult; // default antigo (stop fixo) -> ATR
+  cfg.intervalSec = Math.max(60, Math.min(3600, Math.round(Number(cfg.intervalSec) || 60))); // piso server-side: campo não pode prometer 15s
   return cfg;
 }
 export const saveBotCfg = (c) => save("cs-botcfg", c);

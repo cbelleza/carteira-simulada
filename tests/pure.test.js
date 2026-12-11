@@ -136,6 +136,16 @@ describe("estado persistido", () => {
     assert.deepEqual(s.positions, {});
     delete globalThis.localStorage;
   });
+  it("loadBotCfg clampa intervalSec no piso do servidor (60s) e respeita valor maior", async () => {
+    const mem = stub();
+    const { loadBotCfg } = await import("../public/src/store.js");
+    assert.equal(loadBotCfg().intervalSec, 60);
+    mem.set("cs-botcfg", JSON.stringify({ intervalSec: 15 }));
+    assert.equal(loadBotCfg().intervalSec, 60);
+    mem.set("cs-botcfg", JSON.stringify({ intervalSec: 300 }));
+    assert.equal(loadBotCfg().intervalSec, 300);
+    delete globalThis.localStorage;
+  });
   it("saveState compacta trades antigos sem perder o realizado", async () => {
     const mem = stub();
     const { saveState } = await import("../public/src/store.js");

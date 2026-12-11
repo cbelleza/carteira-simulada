@@ -531,7 +531,7 @@ function readCfg() {
     shortEnabled: !!$("cfg-short").checked,
 
     cooldownMin: num("cfg-cooldown", DEFAULT_BOT_CFG.cooldownMin, 0, 10080),
-    intervalSec: Math.round(num("cfg-interval", DEFAULT_BOT_CFG.intervalSec, 15, 3600)),
+    intervalSec: Math.round(num("cfg-interval", 60, 60, 3600)),
     maxVolPct: num("cfg-vol", DEFAULT_BOT_CFG.maxVolPct, 1, 100),
     robotBudgetPct: num("cfg-robot-budget", DEFAULT_BOT_CFG.robotBudgetPct, 1, 1000),
     markets: marketsForChoice($("cfg-market").value),
