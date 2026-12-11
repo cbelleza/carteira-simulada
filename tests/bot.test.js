@@ -58,7 +58,7 @@ describe("configuração", () => {
   it("default cobre todas as classes e o filtro não muda a decisão pura", () => {
     assert.deepEqual(DEFAULT_BOT_CFG.markets, ["crypto", "b3", "us", "cfd", "unknown"]);
     assert.equal(DEFAULT_BOT_CFG.enabled, false);
-    assert.equal(DEFAULT_BOT_CFG.intervalSec, 15);
+    assert.equal(DEFAULT_BOT_CFG.intervalSec, 60);
     assert.equal(DEFAULT_BOT_CFG.mode, "trend");
     const ev = evaluate({ ...base, closes: uptrend(), priceBRLNow: 120, cfg: { markets: ["crypto"] } });
     assert.equal(ev.action, "buy");

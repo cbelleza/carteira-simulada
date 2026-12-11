@@ -137,8 +137,8 @@
               <option value="intraday">Intraday (15m)</option>
             </select>
           </label>
-          <label>Stop loss (%)<input id="cfg-stop" type="number" min="1" max="50" step="0.5"></label>
-          <label>Alvo (%)<input id="cfg-take" type="number" min="1" max="100" step="0.5"></label>
+          <label title="O stop efetivo é calibrado pelo ATR-14 (3× ATR%, teto 50%); este campo é o fallback quando não há ATR (sem h/l).">Stop loss (%)<input id="cfg-stop" type="number" min="1" max="50" step="0.5"></label>
+          <label title="Alvo mínimo de lucro; o efetivo é o maior entre este valor e 1,5× o stop efetivo.">Alvo (%)*<input id="cfg-take" type="number" min="1" max="100" step="0.5"></label>
           <label class="cfg-check" title="Se desligado, em regime de baixa não abre short. Short já aberto pode ser coberto."><input id="cfg-short" type="checkbox"> Permitir short</label>
           <label title="Quanto do patrimônio o robô pode ter investido no total (não só caixa). Ajustável mesmo com o robô rodando.">Alocação robô %<input id="cfg-robot-budget" type="number" min="1" max="1000" step="5"></label>
           <label>Cooldown (min)<input id="cfg-cooldown" type="number" min="0" step="5"></label>

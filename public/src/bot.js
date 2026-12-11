@@ -30,7 +30,7 @@ export const DEFAULT_BOT_CFG = {
   maxDistSlowPct: 15, // distância máxima do preço p/ MM21 p/ entrar (%); além disso é perseguir sinal esticado
   maxPositions: 0, // 0 = automático: o limite é o risco/caps/classe/caixa, não um número fixo
   cooldownMin: 60, // pausa antes de recomprar o mesmo ativo após venda do robô
-  intervalSec: 15, // rodada mais rápida; o sinal segue em velas diárias
+  intervalSec: 60, // rodada server-side (piso de 60s no merge/load); o sinal segue em velas diárias
   maxVolPct: 6, // volatilidade máxima p/ entrar (% por barra, desvio das últimas 20)
   markets: [...MARKET_KINDS], // classes de ativo que o executor pode operar
   // saídas (todas simuladas; precedência stop → trailing → alvo → tendência → tempo):

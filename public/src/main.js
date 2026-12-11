@@ -530,7 +530,7 @@ function readCfg() {
     takePct: num("cfg-take", DEFAULT_BOT_CFG.takePct, 1, 100),
     shortEnabled: !!$("cfg-short").checked,
 
-    cooldownMin: num("cfg-cooldown", DEFAULT_BOT_CFG.cooldownMin, 0, 10080),
+    cooldownMin: num("cfg-cooldown", DEFAULT_BOT_CFG.cooldownMin, 0, 10000),
     intervalSec: Math.round(num("cfg-interval", 60, 60, 3600)),
     maxVolPct: num("cfg-vol", DEFAULT_BOT_CFG.maxVolPct, 1, 100),
     robotBudgetPct: num("cfg-robot-budget", DEFAULT_BOT_CFG.robotBudgetPct, 1, 1000),
@@ -802,7 +802,7 @@ $("cfg-mode").addEventListener("change", () => {
   $("cfg-vol").value = preset.maxVolPct;
   botCfg = readCfg();
   saveBotCfg(botCfg);
-  $("bot-status").textContent = `Estratégia: ${preset.label} — stop ${preset.stopPct}%, alvo ${preset.takePct}%, vol. máx. ${preset.maxVolPct}%.`;
+  $("bot-status").textContent = `Estratégia: ${preset.label} — preset aplicado nos campos (stop efetivo segue o ATR).`;
 });
 $("cfg-market").addEventListener("change", () => {
   botCfg = readCfg();
