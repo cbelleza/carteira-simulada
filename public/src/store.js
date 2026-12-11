@@ -135,16 +135,3 @@ export const saveTok = (t) => {
     t ? localStorage.setItem("cs-tok", t) : localStorage.removeItem("cs-tok");
   } catch {}
 };
-// Token do robô do servidor: o usuário digita o mesmo valor do secret ROBOT_TOKEN; fica só neste navegador.
-export const loadRobotTok = () => {
-  try {
-    return localStorage.getItem("cs-rtok") || "";
-  } catch {
-    return "";
-  }
-};
-export const saveRobotTok = (t) => {
-  try {
-    t ? localStorage.setItem("cs-rtok", t) : localStorage.removeItem("cs-rtok");
-  } catch {}
-};

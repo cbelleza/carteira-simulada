@@ -1,10 +1,9 @@
-// Handler do Worker (worker.js): origem, token do robô, /env.js e rate-limit.
+// Handler do Worker (worker.js): origem, rotas do robô, /env.js e rate-limit.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker.js";
 
-const fakeEnv = (robotTok) => ({
-  ...(robotTok ? { ROBOT_TOKEN: robotTok } : {}),
+const fakeEnv = () => ({
   ASSETS: { fetch: async () => new Response("asset", { status: 200 }) },
   SERVER_ROBOT: {
     idFromName: (name) => name,
@@ -38,21 +37,7 @@ describe("worker fetch", () => {
     assert.deepEqual(await r.json(), { error: "origem_nao_permitida" });
   });
 
-  it("com ROBOT_TOKEN, sem header ou com header errado = 401; certo passa", async () => {
-    const env = fakeEnv("segredo");
-    const sem = await worker.fetch(req("/api/server-robot/start", { method: "POST", body: "{}" }), env);
-    assert.equal(sem.status, 401);
-    const errado = await worker.fetch(req("/api/server-robot/start", {
-      method: "POST", headers: { "x-robot-token": "errado" }, body: "{}",
-    }), env);
-    assert.equal(errado.status, 401);
-    const certo = await worker.fetch(req("/api/server-robot/start", {
-      method: "POST", headers: { "x-robot-token": "segredo" }, body: "{}",
-    }), env);
-    assert.equal(certo.status, 200);
-  });
-
-  it("sem ROBOT_TOKEN configurado (dev), a rota segue aberta", async () => {
+  it("rotas do robô sem token (sem login por desenho): qualquer chamada passa", async () => {
     const r = await worker.fetch(req("/api/server-robot/start", { method: "POST", body: "{}" }), fakeEnv());
     assert.equal(r.status, 200);
   });

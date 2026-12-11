@@ -8,7 +8,7 @@ import { connectMiniTicker } from "./live.js";
 import { buyByValue, sellQty, valuation, priceBRL, currencyOf, newState, MIN_ORDER_BRL, addValueBRL, openShort, coverShortQty } from "./portfolio.js";
 import { modePreset, BOT_MODES, DEFAULT_BOT_CFG } from "./bot.js";
 import { sessionStatus, marketOf, normalizeMarkets, marketsForChoice, choiceForMarkets, MARKET_LABELS } from "./market.js";
-import { loadState, saveState, loadWatch, loadWatchAuto, saveWatch, loadCls, saveCls, loadBotCfg, saveBotCfg, safeBotConfig, loadBotLog, saveBotLog, loadTok, saveTok, loadRobotTok, saveRobotTok, loadCapital, saveCapital } from "./store.js";
+import { loadState, saveState, loadWatch, loadWatchAuto, saveWatch, loadCls, saveCls, loadBotCfg, saveBotCfg, safeBotConfig, loadBotLog, saveBotLog, loadTok, saveTok, loadCapital, saveCapital } from "./store.js";
 import { WATCH_PRESETS, universeFor } from "./discovery.js";
 
 const $ = (id) => document.getElementById(id);
@@ -771,8 +771,6 @@ $("tok").addEventListener("change", (e) => {
   saveTok(st.tok);
   loadChart();
 });
-$("cfg-robot-token").value = loadRobotTok();
-$("cfg-robot-token").addEventListener("change", (e) => saveRobotTok(e.target.value.trim()));
 $("buy-value").addEventListener("input", (e) => {
   const el = e.target;
   el.value = formatBRLInput(el.value);
@@ -825,10 +823,9 @@ document.querySelectorAll('input[name="portfolio-view"]').forEach((input) => {
   });
 });
 async function serverRobotRequest(action = "status", body = {}) {
-  const robotTok = $("cfg-robot-token")?.value.trim();
   const response = await fetch(action === "status" ? "/api/server-robot" : `/api/server-robot/${action}`, {
     method: action === "status" ? "GET" : "POST",
-    headers: { ...(action === "status" ? {} : { "Content-Type": "application/json" }), ...(robotTok ? { "x-robot-token": robotTok } : {}) },
+    headers: { ...(action === "status" ? {} : { "Content-Type": "application/json" }) },
     body: action === "status" ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
   });
@@ -885,7 +882,8 @@ async function renderServerRobot() {
     renderAll();
     return server;
   } catch (error) {
-    output.textContent = `Servidor indisponível: ${error instanceof Error ? error.message : String(error)}`;
+    const msg = error instanceof Error ? error.message : String(error);
+    output.textContent = `Servidor indisponível: ${msg}`;
     return null;
   } finally {
     robotPollInFlight = false;
