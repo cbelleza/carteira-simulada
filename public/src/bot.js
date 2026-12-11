@@ -25,7 +25,9 @@ export const DEFAULT_BOT_CFG = {
   enabled: false, // opt-in explícito: nada opera sem o autopiloto
   mode: "trend",
   stopPct: 8, // stop loss (% sobre o preço médio)
-  takePct: 15, // alvo de lucro (%)
+  takePct: 15, // alvo mínimo de lucro (%); o efetivo é máx(alvo, 1,5×stop)
+  minRet20Pct: 2, // retorno mínimo de 20 barras p/ entrar (%); abaixo disso o custo ida+volta come o sinal
+  maxDistSlowPct: 15, // distância máxima do preço p/ MM21 p/ entrar (%); além disso é perseguir sinal esticado
   maxPositions: 0, // 0 = automático: o limite é o risco/caps/classe/caixa, não um número fixo
   cooldownMin: 60, // pausa antes de recomprar o mesmo ativo após venda do robô
   intervalSec: 15, // rodada mais rápida; o sinal segue em velas diárias
@@ -235,6 +237,11 @@ export function evaluate({
   const stopPct = (cfg.atrStopMult > 0 && atrP != null)
     ? clamp(cfg.atrStopMult * atrP, 0.25, 50)
     : cfg.stopPct;
+  // Saídas ancoradas no stop (R): alvo nunca abaixo de 1,5R e trailing nunca
+  // menor que meio stop — em vol alta o stop por ATR infla e o alvo fixo de
+  // 15% virava arriscar 25% pra ganhar 15%.
+  const takeEff = Math.max(cfg.takePct, stopPct * 1.5);
+  const trailDist = cfg.trailPct > 0 ? Math.max(cfg.trailPct, stopPct * 0.5) : 0; // trailPct=0 desliga (não religa pelo stop)
 
   const held = !!(position && position.qty > 0);
   const isShort = held && position.short === true; // posição vendida: lucro quando o preço cai
@@ -252,17 +259,17 @@ export function evaluate({
     // Piso no preço médio: depois de ativar, o trailing não devolve o lucro abaixo da entrada.
     if (isShort) {
       const trough = Math.min(position.troughBRL ?? avg ?? Infinity, priceBRLNow, avg ?? Infinity);
-      const trailLevel = Math.min(avg ?? Infinity, trough * (1 + cfg.trailPct / 100));
-      if (cfg.trailPct > 0 && avg != null && trough < avg && priceBRLNow >= trailLevel)
-        return exit(`trailing stop (${cfg.trailPct}% do fundo, fundo ${trough.toFixed(2)})`, position.qty);
+      const trailLevel = Math.min(avg ?? Infinity, trough * (1 + trailDist / 100));
+      if (trailDist > 0 && avg != null && trough < avg && priceBRLNow >= trailLevel)
+        return exit(`trailing stop (${trailDist.toFixed(1)}% do fundo, fundo ${trough.toFixed(2)})`, position.qty);
     } else {
       const peak = Math.max(position.peakBRL ?? avg ?? 0, priceBRLNow, avg ?? 0);
-      const trailLevel = Math.max(avg ?? 0, peak * (1 - cfg.trailPct / 100));
-      if (cfg.trailPct > 0 && avg != null && peak > avg && priceBRLNow <= trailLevel)
-        return exit(`trailing stop (${cfg.trailPct}% do topo, pico ${peak.toFixed(2)})`, position.qty);
+      const trailLevel = Math.max(avg ?? 0, peak * (1 - trailDist / 100));
+      if (trailDist > 0 && avg != null && peak > avg && priceBRLNow <= trailLevel)
+        return exit(`trailing stop (${trailDist.toFixed(1)}% do topo, pico ${peak.toFixed(2)})`, position.qty);
     }
     // 3) alvo de lucro: venda parcial (takeSellPct 0<x<100) uma vez; resto segue trailing/tendência/tempo
-    if (pnlPct != null && pnlPct >= cfg.takePct) {
+    if (pnlPct != null && pnlPct >= takeEff) {
       const frac = clamp(cfg.takeSellPct, 0, 100);
       if (frac <= 0 || frac >= 100)
         return exit(`alvo de lucro (${pnlPct.toFixed(1)}%)`, position.qty);
@@ -306,6 +313,7 @@ export function evaluate({
   const robotRoom = Math.max(0, equity * ((cfg.robotBudgetPct ?? 100) / 100) - invested); // % patrimônio pro robô
   const capped = Math.min(valueBRL, cashBRL, classRoom, robotRoom);
   if (capped < MIN_ORDER_BRL) return held ? mantida() : hold("caixa insuficiente p/ ordem mínima");
+  const distSlowPct = smaSlow > 0 ? ((lastClose - smaSlow) / smaSlow) * 100 : null;
 
   if (regime === "down") {
     // Repique (opt-in, só sem posição): compra exaustão confirmada, alvo na MM21.
@@ -319,11 +327,13 @@ export function evaluate({
     if (!cfg.shortEnabled) return held ? mantida() : hold("regime de baixa; short desativado");
     // Short de tendência (padrão em baixa): espelho da entrada comprada.
     if (!(smaFast < smaSlow && lastClose < smaSlow)) return held ? mantida() : hold("sem tendência de baixa (MM9 × MM21)");
-    if (ret20 == null || ret20 >= 0) return held ? mantida() : hold("momentum 20 barras sem força");
+    if (ret20 == null || ret20 > -cfg.minRet20Pct) return held ? mantida() : hold("momentum 20 barras sem força");
+    if (distSlowPct != null && distSlowPct < -cfg.maxDistSlowPct) return held ? mantida() : hold("sinal esticado (longe da MM21)");
     if (rsiV != null && rsiV < 25) return held ? mantida() : hold(`RSI baixo demais (${rsiV.toFixed(0)}) — não perseguir queda`);
   } else {
     if (!(smaFast > smaSlow && lastClose > smaSlow)) return held ? mantida() : hold("sem tendência de alta (MM9 × MM21)");
-    if (ret20 == null || ret20 <= 0) return held ? mantida() : hold("momentum 20 barras sem força");
+    if (ret20 == null || ret20 < cfg.minRet20Pct) return held ? mantida() : hold("momentum 20 barras sem força");
+    if (distSlowPct != null && distSlowPct > cfg.maxDistSlowPct) return held ? mantida() : hold("sinal esticado (longe da MM21)");
     if (rsiV != null && rsiV > 75) return held ? mantida() : hold(`RSI alto demais (${rsiV.toFixed(0)}) — não perseguir`);
   }
   if (vol != null && vol > cfg.maxVolPct) return held ? mantida() : hold(`volatilidade alta (${vol.toFixed(1)}%)`);

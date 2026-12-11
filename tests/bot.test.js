@@ -10,10 +10,10 @@ function uptrend(n = 80, start = 100) {
   for (let i = 1; i < n; i++) out.push(out[i - 1] + (i % 7 === 0 ? -2.4 : 0.6));
   return out;
 }
-// Série de queda: espelho da de alta.
+// Série de queda: espelho da de alta (mais inclinada: ret20 precisa passar do corte de entrada).
 function downtrend(n = 80, start = 200) {
   const out = [start];
-  for (let i = 1; i < n; i++) out.push(out[i - 1] + (i % 7 === 0 ? 2.4 : -0.6));
+  for (let i = 1; i < n; i++) out.push(out[i - 1] + (i % 7 === 0 ? 3.6 : -0.9));
   return out;
 }
 const base = { position: null, positionCount: 0, cashBRL: 50000, lastSellAt: null, now: 1000000000 };
@@ -165,6 +165,24 @@ describe("entrada", () => {
     assert.match(ev.reason, /tendência de baixa/);
   });
 
+  it("portões de entrada: retorno fraco ou sinal esticado não entram (long e short)", () => {
+    // alta fraca: ret20 ~+1,4% < minRet20Pct — tendência existe, momentum não paga o custo
+    const fraco = Array.from({ length: 80 }, (_, i) => 100 + i * 0.08);
+    const evFraco = evaluate({ ...base, closes: fraco, priceBRLNow: fraco.at(-1) });
+    assert.equal(evFraco.action, "hold");
+    assert.match(evFraco.reason, /momentum/);
+    // esticado: vol liberada por cfg, mas preço 20% acima da MM21 — não persegue
+    const csVol = Array.from({ length: 60 }, (_, i) => 100 + i * 3 + (i % 2 ? 22 : -22));
+    const evEsticado = evaluate({ ...base, closes: csVol, priceBRLNow: 400, cfg: { maxVolPct: 100 } });
+    assert.equal(evEsticado.action, "hold");
+    assert.match(evEsticado.reason, /esticado/);
+    // espelho short: queda vertical já capitulou (dist < -15% da MM21) — não vende o fundo
+    const csDown = Array.from({ length: 80 }, (_, i) => 600 - i * 6);
+    const evDown = evaluate({ ...base, closes: csDown, priceBRLNow: csDown.at(-1) });
+    assert.equal(evDown.action, "hold");
+    assert.match(evDown.reason, /esticado/);
+  });
+
   it("regime de baixa opera repique: RSI cruza 30 + preço na MM9 compra", () => {
     const cs = [];
     for (let i = 0; i < 80; i++) cs.push(200 - i); // 200..121, regime de baixa
@@ -225,7 +243,7 @@ describe("entrada", () => {
   });
 
   it("maxVolPct customizado libera entrada que o default barra por volatilidade", () => {
-    const cs = Array.from({ length: 60 }, (_, i) => 100 + i * 3 + (i % 2 ? 22 : -22));
+    const cs = Array.from({ length: 60 }, (_, i) => 100 + i * 1.2 + (i % 2 ? 10 : -10));
     const blocked = evaluate({ ...base, closes: cs, priceBRLNow: 400 });
     assert.equal(blocked.action, "hold");
     assert.match(blocked.reason, /volatilidade/);
@@ -275,6 +293,17 @@ describe("saída", () => {
     // trailPct=0 desliga
     const off = evaluate({ ...base, closes: uptrend(), priceBRLNow: 123, position: { qty: 10, avgBRL: 100, peakBRL: 130 }, cfg: { trailPct: 0 } });
     assert.ok(!/trailing stop/.test(off.reason));
+  });
+  it("saídas ancoradas no stop (R): alvo >= 1,5x stop e trailing >= meio stop", () => {
+    // stop fixo de 25% (sem ATR): alvo efetivo = max(15, 37,5) — +16% não é mais "alvo"
+    const posR = { qty: 10, avgBRL: 100, peakBRL: 116 };
+    const cfgR = { atrStopMult: 0, stopPct: 25, takePct: 15, trailPct: 5, takeSellPct: 100 };
+    const ev16 = evaluate({ ...base, closes: uptrend(), priceBRLNow: 116, position: posR, cfg: cfgR });
+    assert.ok(!/alvo de lucro/.test(ev16.reason), ev16.reason);
+    assert.ok(!/trailing stop/.test(ev16.reason), ev16.reason); // trailing virou 12,5%: 116 está acima do nível
+    const ev38 = evaluate({ ...base, closes: uptrend(), priceBRLNow: 138, position: { ...posR, peakBRL: 138 }, cfg: cfgR });
+    assert.match(ev38.reason, /alvo de lucro/); // +38% >= 1,5R dispara
+    assert.equal(ev38.action, "sell");
   });
   it("parcial no alvo marca taken; alvo não revende a mesma parte", () => {
     const pos = { qty: 10, avgBRL: 100, taken: true };

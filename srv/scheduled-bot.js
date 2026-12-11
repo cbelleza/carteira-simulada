@@ -47,6 +47,8 @@ const NUMERIC_LIMITS = {
   trailPct: [0, 100],
   takeSellPct: [0, 100],
   atrStopMult: [0.25, 50],
+  minRet20Pct: [0, 20],
+  maxDistSlowPct: [0, 100],
   timeStopMin: [0, 10000],
   riskPct: [0, 100],
   maxOrderPct: [1, 100],
