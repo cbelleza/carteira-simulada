@@ -6,7 +6,7 @@ Responder em português, curto e direto. Projeto irmão do `trading-stock` (mesm
 - Antes de encerrar: `npm test` + `npm run check` + `npm run build` + `bash -n start.sh deploy.sh` + `git diff --check`.
 - CI sem `TZ` fixo: `build.mjs` não usa data local; horas de pregão vêm de `Intl` com fuso explícito em `market.js`.
 - **NUNCA matar processo.** Nem por nome (`pkill -f`), nem por dono da porta (`ss`/`lsof` → kill). Todos os projetos usam a porta 8788 e o "dono da porta" é o `./start.sh` do usuário. Só se limpa o que você mesmo criou (guarde o PID, confirme o cmdline). Se não houver servidor no ar, peça ao usuário para subir `./start.sh`; não suba um em paralelo.
-- Mudou fonte, regra do robô ou comportamento → atualiza `README.md` na mesma rodada; mudou produto/visual → `PRODUCT.md`/`DESIGN.md` junto; mudou comandos/estrutura → este arquivo. Nunca "depois".
+- Mudou fonte, regra do robô ou comportamento → atualiza `README.md` na mesma rodada; mudou comandos/estrutura → este arquivo.
 
 ## Comandos
 - `./start.sh` (Vite/HMR :5173 + Worker :8788; aceita porta da API; roda `npm run build` se `dist/` não existir, pois o wrangler exige `assets.directory`). **`start.sh` recusa subir com a porta ocupada** (`porta_ocupada`, `ss` com fallback `lsof`), mostrando o dono e a rota do **grupo** — nunca `pkill -f wrangler`, que casa com o Worker de qualquer projeto. **Não remover a guarda.**
@@ -53,7 +53,6 @@ Responder em português, curto e direto. Projeto irmão do `trading-stock` (mesm
 - **Responder em português, curto e direto.** Sem narração do que está fazendo.
 - **NUNCA matar processo.** Nem por nome (`pkill -f`, laço com `pgrep -f`), nem por dono de porta (`ss`/`lsof` → kill). Os projetos dividem o mesmo padrão de nome e a mesma porta: o "dono da porta" é o servidor do usuário, e matá-lo derruba o ambiente dele. Só se limpa o que você mesmo criou (guarde o PID e confirme o cmdline antes).
 - **Antes de encerrar:** `npm test` + `npm run typecheck`/`check` + conferir o diff.
-- **Doc no mesmo commit do código:** mudou produto → `README.md` + `PRODUCT.md`/`DESIGN.md`; mudou contrato/dev → este arquivo. Nunca "depois".
 - **Qualidade de teste:** o núcleo do domínio é **puro e testável** (sem DOM) e toda regra tem teste; framework é o do runner nativo (`node --test`) — a qualidade vem do domínio desacoplado, não do framework.
 - **Padrão de UI:** tipografia ≥12px, `:focus-visible` em todo controle, alvo de toque ≥24px, números tabulares, e `scrollWidth` vs `clientWidth` medido em 320/390/768/1440 antes de dar por pronto.
 - **Deploy só quando pedido**, e sempre com smoke no fim (`npm run smoke`).
