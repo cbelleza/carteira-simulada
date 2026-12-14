@@ -928,7 +928,34 @@ document.addEventListener("visibilitychange", () => {
   renderServerRobot();
 });
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js").catch(() => {});
-  navigator.serviceWorker.addEventListener("controllerchange", () => location.reload());
-  setInterval(() => navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {}), 3600000);
+  let registration = null;
+  let hadController = Boolean(navigator.serviceWorker.controller);
+  // Reload só na detecção por retorno à aba aberta. Claim da abertura fria
+  // (boot) assume sem reload: navegação e /src/* são rede-primeiro e o
+  // código já veio novo (o precache do install cobre o offline).
+  let podeRecarregar = false;
+  const check = (recarregar = false) => {
+    if (recarregar) podeRecarregar = true;
+    return registration?.update().catch(() => {});
+  };
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController) { hadController = true; return; } // 1º claim (instalação) não é update
+    if (!podeRecarregar) return;
+    location.reload();
+  });
+  // Volta de verdade checa na hora, sem piso: update() é só o GET do /sw.js.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) check(true); });
+  window.addEventListener("online", () => check(true));
+  // focus cru (DevTools, troca de janela) com throttle próprio de 5min, como no renda.
+  let swFocusAt = 0;
+  window.addEventListener("focus", () => {
+    const agora = Date.now();
+    if (agora - swFocusAt >= 300000) { swFocusAt = agora; check(true); }
+  });
+  setInterval(() => check(true), 3600000);
+  navigator.serviceWorker.register("/sw.js").then((reg) => {
+    registration = reg;
+    if (reg.waiting) reg.waiting.postMessage("skipWaiting");
+    check();
+  }).catch(() => {});
 }

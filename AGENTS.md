@@ -43,7 +43,7 @@ Responder em português, curto e direto. Projeto irmão do `trading-stock` (mesm
 - Mudou mapeamento símbolo→fonte → bump em `CLS_VERSION` (senão o `cs-cls` guardado quebra).
 - `USDBRL`/`EURBRL` são referência de conversão, não ativos: fora da watchlist operável (a UI barra; busca sempre os dois p/ fx).
 - Símbolo canônico: `norm()` aplica `canon()` (`LEGACY`: `BTCUSDT→BTCUSD`, `ETHUSDT→ETHUSD`, `BTC→BTCUSD`, `ETH→ETHUSD`); chave `sim.positions`/watch canônica; `loadState`/`loadWatch` canonizam ao carregar.
-- SW nunca toca cross-origin; `/src/*` e `/styles.css` são network-first de propósito. O build gera hash comum (`cs-v<hash>`) p/ index/importmap/vendor e o `V` do SW.
+- SW nunca toca cross-origin; `/src/*` e `/styles.css` são network-first de propósito. O build gera hash comum (`cs-v<hash>`) p/ index/importmap/vendor e o `V` do SW. Checagem de update: `visibilitychange`/`online` sem throttle, `focus` com throttle próprio de 5min (`swFocusAt`), boot e 1h (padrão renda); `controllerchange` recarrega na hora após o 1º claim — **exceto na abertura fria** (claim do boot, `podeRecarregar=false`): assume sem reload (navegação/`/src/*` rede-primeiro, código já novo; precache cobre o offline).
 - Vite: proxy `/api` em forma de objeto com `changeOrigin: false` (o atalho string reescreve o Host e a guarda de origem do Worker dá 403). Não voltar ao atalho string.
 - UI: piso de fonte 12px, todo controle com `:focus-visible`, alvo de toque ≥24px, números tabulares, status/erro em região `aria-live` (sem mudança silenciosa). Botão só com ícone precisa de `aria-label`.
 - Preço no monitor/painel/gráfico usa `priceDec(s, p)` (`symbols.js`): casas dinâmicas para cripto de baixo valor (PEPE ~0,0000035 mostra 8 casas; antes virava `0,00` e parecia sem cotação).

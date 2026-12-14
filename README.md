@@ -123,7 +123,7 @@ public/src/store.js        # localStorage cs-* (estado/watchlist/cls/cfg/log/tok
 public/src/chart.js        # Lightweight Charts v5 (vendor em public/vendor)
 public/src/live.js         # WebSocket miniTicker (cripto ~1s)
 public/src/yahoo.js        # tabela CFD -> Yahoo (Worker)
-public/sw.js               # PWA: shell offline; cotações nunca em cache
+public/sw.js               # PWA: shell offline; cotações nunca em cache; update do SW checa em visibilitychange/online na hora, focus (5min), boot e 1h — abertura fria assume sem reload
 worker.js + srv/           # estático + /api/health|tssearch|tsq|server-robot (CSP fechado)
 scripts/build.mjs          # Vite + hash cs-v… no shell do SW
 scripts/smoke.mjs          # GET root/sw.js e confere o hash
