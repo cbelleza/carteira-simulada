@@ -2,7 +2,7 @@
 // NUNCA intercepta cross-origin (todas as cotações) — só o shell same-origin.
 // /src/* é network-first de propósito: JS cache-first misturava versões velhas/novas.
 // O build atualiza V quando o shell ou os assets mudam.
-const V = "cs-v000000000000";
+const V = "cs-v__BUILD_ID__";
 const Q = V.slice(4);
 const SHELL = [
   "/",
