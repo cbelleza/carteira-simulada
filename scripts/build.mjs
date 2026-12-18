@@ -1,13 +1,32 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cp, copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, cp, copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "vite";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const output = join(root, "dist");
 
-await build();
+// O @cloudflare/vite-plugin (root do Vite = public/) escreve o Build Output
+// Specification em public/.cloudflare/output/<versão>/workers/<nome>/assets.
+// É esse diretório que o `cf deploy --prebuilt` publica rodando em public/.
+async function assetsDoBuildOutput() {
+  const base = join(root, "public/.cloudflare/output");
+  for (const versao of await readdir(base)) {
+    for (const worker of await readdir(join(base, versao, "workers"))) {
+      const dir = join(base, versao, "workers", worker, "assets");
+      try {
+        await access(join(dir, ".vite/manifest.json"));
+        return dir;
+      } catch {}
+    }
+  }
+  throw new Error("Build Output do Cloudflare sem assets/.vite/manifest.json");
+}
+
+// Pela CLI: o `vite build` programático não gera o config.json do Build Output,
+// que o `cf deploy --prebuilt` exige.
+execFileSync(join(root, "node_modules/.bin/vite"), ["build"], { stdio: "inherit" });
+const output = await assetsDoBuildOutput();
 await mkdir(join(output, "icons"), { recursive: true });
 await cp(join(root, "public/icons"), join(output, "icons"), { recursive: true });
 await cp(join(root, "public/vendor"), join(output, "vendor"), { recursive: true });
@@ -43,4 +62,8 @@ const sourceSw = (await readFile(join(root, "public/sw.js"), "utf8"))
   .replace(/const SHELL = \[[\s\S]*?\];/, `const SHELL = ${JSON.stringify(shell.map((file) => file === "/" ? "/" : `${file}?v=${version}`))};`);
 await writeFile(join(output, "sw.js"), sourceSw);
 await rm(join(output, ".vite"), { recursive: true, force: true });
+// dist/ espelha o resultado só por compatibilidade: smoke/shots leem daqui;
+// o deploy publica o Build Output, não dist.
+await rm(join(root, "dist"), { recursive: true, force: true });
+await cp(output, join(root, "dist"), { recursive: true });
 console.log(`Assets versionados: ${version}`);

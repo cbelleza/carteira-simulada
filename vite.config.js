@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import { cloudflare } from "@cloudflare/vite-plugin";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 
@@ -87,7 +88,15 @@ function hostCanonicoLocal() {
 export default defineConfig(({ command }) => ({
   root: "public",
   publicDir: false,
-  plugins: [cssBloqueanteEmDev(""), devEnv(), hostCanonicoLocal()],
+  plugins: [
+    cssBloqueanteEmDev(""),
+    devEnv(),
+    hostCanonicoLocal(),
+    // O plugin roda no dev (Worker dentro do Vite) e no build (Build Output
+    // Specification que o `cf deploy --prebuilt` publica). O estado local
+    // (incl. SQLite do Durable Object) fica no .cloudflare/state da raiz.
+    cloudflare({ persistState: { path: "../.cloudflare/state" } }),
+  ],
   build: {
     outDir: "../dist",
     emptyOutDir: true,
@@ -106,15 +115,7 @@ export default defineConfig(({ command }) => ({
     : {}),
   server: {
     port: 5173,
-    proxy: {
-      // Forma de OBJETO de propósito: o atalho string do Vite traz
-      // `changeOrigin: true`, o proxy reescreve o Host e o Worker passa a se ver
-      // como :8788. Aqui o Host é preservado e o Worker enxerga a origem real
-      // do browser (mesma guarda dos outros projetos da casa).
-      "/api": {
-        target: process.env.VITE_API_TARGET || "http://127.0.0.1:8788",
-        changeOrigin: false,
-      },
-    },
+    // Sem proxy de /api: o @cloudflare/vite-plugin roda o Worker dentro do
+    // próprio servidor do Vite, na mesma origem.
   },
 }));

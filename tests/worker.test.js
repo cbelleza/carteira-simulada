@@ -22,10 +22,10 @@ describe("worker fetch", () => {
   });
 
   it("127.0.0.1 em navegação GET redireciona p/ localhost (localStorage único); /api não", async () => {
-    const nav = await worker.fetch(new Request("http://127.0.0.1:8788/algum/caminho?x=1"), fakeEnv());
+    const nav = await worker.fetch(new Request("http://127.0.0.1:5173/algum/caminho?x=1"), fakeEnv());
     assert.equal(nav.status, 302);
-    assert.equal(nav.headers.get("location"), "http://localhost:8788/algum/caminho?x=1");
-    const api = await worker.fetch(new Request("http://127.0.0.1:8788/api/health"), fakeEnv());
+    assert.equal(nav.headers.get("location"), "http://localhost:5173/algum/caminho?x=1");
+    const api = await worker.fetch(new Request("http://127.0.0.1:5173/api/health"), fakeEnv());
     assert.notEqual(api.status, 302, "/api nunca redireciona (fetch quebraria)");
   });
 

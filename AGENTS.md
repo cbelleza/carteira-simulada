@@ -5,13 +5,12 @@ Responder em português, curto e direto. Projeto irmão do `trading-stock` (mesm
 - **NUNCA** faça deploy (nem `./deploy.sh` nem `npm run deploy`) sem pedido explícito — o mesmo vale p/ commit/push. Sem a ordem, só valida local.
 - Antes de encerrar: `npm test` + `npm run check` + `npm run build` + `bash -n start.sh deploy.sh` + `git diff --check`.
 - CI sem `TZ` fixo: `build.mjs` não usa data local; horas de pregão vêm de `Intl` com fuso explícito em `market.js`.
-- **NUNCA matar processo.** Nem por nome (`pkill -f`), nem por dono da porta (`ss`/`lsof` → kill). Todos os projetos usam a porta 8788 e o "dono da porta" é o `./start.sh` do usuário. Só se limpa o que você mesmo criou (guarde o PID, confirme o cmdline). Se não houver servidor no ar, peça ao usuário para subir `./start.sh`; não suba um em paralelo.
+- **NUNCA matar processo.** Nem por nome (`pkill -f`), nem por dono da porta (`ss`/`lsof` → kill). O servidor do usuário e o dos outros projetos caem no mesmo padrão de nome e na mesma porta (8788 nos outros projetos; aqui o dev é um servidor só em 5173). O "dono da porta" é o `./start.sh` do usuário. Só se limpa o que você mesmo criou (guarde o PID, confirme o cmdline). Se não houver servidor no ar, peça ao usuário para subir `./start.sh`; não suba um em paralelo.
 - Mudou fonte, regra do robô ou comportamento → atualiza `README.md` na mesma rodada; mudou comandos/estrutura → este arquivo.
 
 ## Comandos
-- `./start.sh` (Vite/HMR :5173 + Worker :8788; aceita porta da API; roda `npm run build` se `dist/` não existir, pois o wrangler exige `assets.directory`). **`start.sh` recusa subir com a porta ocupada** (`porta_ocupada`, `ss` com fallback `lsof`), mostrando o dono e a rota do **grupo** — nunca `pkill -f wrangler`, que casa com o Worker de qualquer projeto. **Não remover a guarda.**
-- `npm run dev` (só Vite :5173; `/api` faz proxy p/ :8788 — busca de símbolo/CFD pedem o Worker de pé).
-- `npm run dev:w` (Worker em :8788, sem D1; Durable Object server robot + alarmes locais).
+- `./start.sh [porta]` sobe um servidor só (Vite/HMR + Worker embutido, mesma porta): o `@cloudflare/vite-plugin` roda o Worker dentro do Vite, sem Worker separado na 8788 nem proxy `/api`. O script exporta o `.dev.vars` e liga `CARTEIRA_DEV_SECRETS=1` para a config injetar os segredos de dev.
+- `npm run dev` (UI + API + Durable Object local, um servidor só).
 - Botão único “Rodar 24/7 no servidor (simulado)” / “Parar robô no servidor” inicia/para job server-side; `?auto=1` inicia (opt-in explícito; padrão desligado; `enabled` persistido no Durable Object; browser não mantém robô automático).
 - `npm test` (node:test, zero deps — núcleo puro + `providers` herdado) · `npm run check` (syntax de worker|srv|public|tests|scripts) · `npm run smoke` (GET root/sw + hash PWA; `SMOKE_URL` personaliza).
 - Segredo local: `BRAPI_API_TOKEN` opcional em `.dev.vars` (o mesmo do `trading-stock`, copiado pro secret do Worker). Browser `/env.js` = `{}` em prod (dev injeta via plugin do Vite); **sem campo de token na tela** — token só no servidor (robô); no browser, B3 parcial sem token e EUA/BDR/IBOV sem histórico de gráfico.
@@ -44,7 +43,7 @@ Responder em português, curto e direto. Projeto irmão do `trading-stock` (mesm
 - `USDBRL`/`EURBRL` são referência de conversão, não ativos: fora da watchlist operável (a UI barra; busca sempre os dois p/ fx).
 - Símbolo canônico: `norm()` aplica `canon()` (`LEGACY`: `BTCUSDT→BTCUSD`, `ETHUSDT→ETHUSD`, `BTC→BTCUSD`, `ETH→ETHUSD`); chave `sim.positions`/watch canônica; `loadState`/`loadWatch` canonizam ao carregar.
 - SW nunca toca cross-origin; `/src/*` e `/styles.css` são network-first de propósito. O build gera hash comum (`cs-v<hash>`) p/ index/importmap/vendor e o `V` do SW. Checagem de update: `visibilitychange`/`online` sem throttle, `focus` com throttle próprio de 5min (`swFocusAt`), boot e 1h (padrão renda); `controllerchange` recarrega na hora após o 1º claim — **exceto na abertura fria** (claim do boot, `podeRecarregar=false`): assume sem reload (navegação/`/src/*` rede-primeiro, código já novo; precache cobre o offline).
-- Vite: proxy `/api` em forma de objeto com `changeOrigin: false` (o atalho string reescreve o Host e a guarda de origem do Worker dá 403). Não voltar ao atalho string.
+- Vite: o Worker roda dentro do Vite (`@cloudflare/vite-plugin`), então UI e API compartilham a mesma origem — não há proxy `/api`. `tests` não trava isso hoje; se voltar um proxy, a guarda de origem do Worker quebra as escritas locais.
 - UI: piso de fonte 12px, todo controle com `:focus-visible`, alvo de toque ≥24px, números tabulares, status/erro em região `aria-live` (sem mudança silenciosa). Botão só com ícone precisa de `aria-label`.
 - Preço no monitor/painel/gráfico usa `priceDec(s, p)` (`symbols.js`): casas dinâmicas para cripto de baixo valor (PEPE ~0,0000035 mostra 8 casas; antes virava `0,00` e parecia sem cotação).
 

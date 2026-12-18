@@ -6,10 +6,9 @@
   "watcher": {
     "ignore": [
       "node_modules/**",
-      ".wrangler/**",
+      ".cloudflare/**",
       ".git/**",
-      "public/vendor/**",
-      "icons/**"
+      "public/vendor/**"
     ]
   }
 }

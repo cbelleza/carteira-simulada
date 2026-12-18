@@ -5,9 +5,9 @@ import { quotes, hist } from "./providers.js";
 import { norm, fmt, F, dec, priceDec, FXS, sparklineSVG, fmtPct, formatBRLInput } from "./symbols.js";
 import { createChart } from "./chart.js";
 import { connectMiniTicker } from "./live.js";
-import { buyByValue, sellQty, valuation, priceBRL, currencyOf, newState, MIN_ORDER_BRL, addValueBRL, openShort, coverShortQty } from "./portfolio.js";
+import { buyByValue, sellQty, valuation, priceBRL, currencyOf, newState, MIN_ORDER_BRL, addValueBRL, coverShortQty } from "./portfolio.js";
 import { modePreset, BOT_MODES, DEFAULT_BOT_CFG } from "./bot.js";
-import { sessionStatus, marketOf, normalizeMarkets, marketsForChoice, choiceForMarkets, MARKET_LABELS } from "./market.js";
+import { sessionStatus, marketsForChoice, choiceForMarkets } from "./market.js";
 import { loadState, saveState, loadWatch, loadWatchAuto, saveWatch, loadCls, saveCls, loadBotCfg, saveBotCfg, safeBotConfig, loadBotLog, saveBotLog, loadCapital, saveCapital } from "./store.js";
 import { WATCH_PRESETS, universeFor } from "./discovery.js";
 

@@ -36,7 +36,7 @@ const DISCOVERY_MS = 300000;
 export const HIST_FETCH_BUDGET = 16;
 // Entradas novas por rodada: sem teto, o restart abre a cesta inteira de uma vez
 // e o custo ida+volta vira um prejuízo automático de abertura (~0,5% do notional).
-export const MAX_NEW_PER_ROUND = 2;
+const MAX_NEW_PER_ROUND = 2;
 const histTtlMs = (cfg) => (cfg.mode === "intraday" ? 5 * 60000 : 15 * 60000);
 const SERVER_MIN_INTERVAL_SEC = 60;
 const ROBOT_KEY = "robot";

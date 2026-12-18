@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # carteira-simulada — deploy: valida (test+check, salvo SKIP_VALIDATE=1), build, publica Worker+assets e roda o smoke.
-# Sem D1, sem segredos obrigatórios: o token Brapi é do navegador do usuário.
+# Sem D1. O secret do robô (BRAPI_API_TOKEN) fica no Worker (painel/cf) e não
+# sobe por este script; as rotas do robô são abertas por desenho.
 set -euo pipefail
 cd "$(dirname "$0")"
+# cf é devDependency (binário local): só o npm run põe node_modules/.bin no PATH.
+export PATH="$PWD/node_modules/.bin:$PATH"
 
 command -v node >/dev/null || { echo "Node 20+ necessário: https://nodejs.org"; exit 1; }
 
@@ -25,5 +28,8 @@ if [ "${SKIP_BUILD:-0}" = "1" ] && [ -f dist/index.html ]; then
 else
   npm run build
 fi
-npm run deploy
+# O Build Output Specification gerado pelo build fica em
+# public/.cloudflare/output: o cf deploy roda de public/ e publica o Worker +
+# assets daquele bundle.
+( cd public && cf deploy --prebuilt )
 npm run smoke

@@ -5,7 +5,7 @@ Paper trading no navegador + robô 24/7 no servidor: acompanhe cripto, B3 e EUA 
 ## Executar
 
 ```bash
-./start.sh       # UI http://localhost:5173 (Vite/HMR) + API http://localhost:8788 (Worker mínimo)
+./start.sh       # UI e API em http://localhost:5173 (Vite/HMR + Worker embutido)
 npm test         # node:test, zero deps (carteira + robô + providers)
 npm run check    # syntax de worker|srv|public|tests|scripts
 npm run smoke    # GET root/sw.js e confere o hash PWA (SMOKE_URL personalize a URL)
@@ -136,7 +136,7 @@ tests/                     # node:test: portfolio, bot, providers
 ./deploy.sh   # valida, gera hashes, publica Worker+assets e roda o smoke
 ```
 
-O CI valida em Pull Requests e publica em pushes para `master` quando `CLOUDFLARE_API_TOKEN` existe; sem o secret, só valida. Deploy manual exige autenticação na Cloudflare (`wrangler login` ou `CLOUDFLARE_API_TOKEN=… ./deploy.sh`); a aplicação não tem login. Primeiro deploy precisa só do Worker (`wrangler deploy` cria). Só `dist/` é publicado; `.dev.vars` nunca sobe.
+O CI valida em Pull Requests e publica em pushes para `master` quando `CLOUDFLARE_API_TOKEN` existe; sem o secret, só valida. Deploy manual exige autenticação na Cloudflare (`cf auth login` ou `CLOUDFLARE_API_TOKEN=… ./deploy.sh`); a aplicação não tem login. O `cf deploy` cria o Worker no primeiro deploy. Só o Build Output do Vite (`public/.cloudflare/output`, espelhado em `dist/`) é publicado; `.dev.vars` nunca sobe.
 
 ## Limitações honestas
 

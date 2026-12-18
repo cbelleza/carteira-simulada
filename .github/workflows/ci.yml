@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      # Lockfile versionado e vite/wrangler fixados: `latest` deixava um major
+      # Lockfile versionado e vite/cf fixados: `latest` deixava um major
       # novo quebrar o build sem mudança de código. Bump é PR do Dependabot.
       - run: npm ci --no-audit --no-fund
       - run: npm test
