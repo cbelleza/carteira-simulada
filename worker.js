@@ -35,6 +35,7 @@ function withSec(res, req) {
   const h = new Headers(res.headers);
   for (const k of Object.keys(SEC)) if (!h.has(k)) h.set(k, SEC[k]);
   const u = req && new URL(req.url);
+  if (u && u.pathname.startsWith("/api/")) h.set("cache-control", "no-store");
   if ((h.get("content-type") || "").startsWith("text/html")) h.set("cache-control", "no-store");
   else if (res.ok && u && !u.pathname.startsWith("/api/") && u.searchParams.has("v")) h.set("cache-control", "public,max-age=31536000,immutable");
   return new Response(res.body, { status: res.status, headers: h });
