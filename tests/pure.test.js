@@ -181,6 +181,7 @@ describe("token de dev só em loopback", () => {
 describe("CSP cobre toda fonte do navegador", () => {
   it("SEC leva HSTS (o header não depende de asset)", () => {
     assert.equal(SEC["strict-transport-security"], "max-age=63072000");
+    assert.match(SEC["permissions-policy"], /geolocation=\(\)/);
   });
   it("host usado em public/src está no connect-src (fonte nova sem CSP = bloqueada em prod)", async () => {
     const csp = SEC["content-security-policy"];

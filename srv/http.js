@@ -5,6 +5,7 @@ export const SEC = {
   "referrer-policy": "same-origin",
   // Sem includeSubDomains: HSTS é pegajoso e subdomínio ainda HTTP ficaria travado.
   "strict-transport-security": "max-age=63072000",
+  "permissions-policy": "accelerometer=(), camera=(), geolocation=(), microphone=(), payment=(), usb=()",
   // script/style 'unsafe-inline' de propósito: o index.html tem script inline e
   // a lib do gráfico seta style attribute. O ganho real é o connect-src fechado
   // (fonte nova de dados = entra aqui, senão o browser bloqueia o fetch).
