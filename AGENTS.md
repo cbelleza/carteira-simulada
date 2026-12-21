@@ -56,6 +56,7 @@ Responder em português, curto e direto. Projeto irmão do `trading-stock` (mesm
 - **Padrão de UI:** tipografia ≥12px, `:focus-visible` em todo controle, alvo de toque ≥24px, números tabulares, e `scrollWidth` vs `clientWidth` medido em 320/390/768/1440 antes de dar por pronto.
 - **Deploy só quando pedido**, e sempre com smoke no fim (`npm run smoke`).
 - **Nada de segredo no código/bundle** (`.dev.vars` nunca versionado).
+- **Deps ao carregar o projeto:** `cf` anda junto com o `vite` — versão exata no `package.json`, nunca `latest` flutuante. Ao abrir o projeto, rode `npm view cf version`; se houver versão nova, `npm install --save-exact cf@x.y.z`, valide (test/check/build) e confira o diff antes de deploy.
 
 ## Git: commit e push
 
