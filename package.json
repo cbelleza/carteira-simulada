@@ -14,7 +14,7 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "2.2.0",
+    "@cloudflare/vite-plugin": "2.2.3",
     "cf": "1.4.0",
     "vite": "8.4.6"
   }
