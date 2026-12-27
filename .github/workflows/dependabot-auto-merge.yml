@@ -1,0 +1,48 @@
+name: Dependabot auto-merge
+
+# Bump patch/minor (npm e actions) entra sozinho DEPOIS que a CI do PR fica
+# verde: sem branch protection no plano free privado, `gh pr merge --auto`
+# mergearia na hora, sem esperar check nenhum. Major continua manual.
+# Push feito com GITHUB_TOKEN não dispara workflow, por isso o merge redispara
+# a CI na master via workflow_dispatch (o deploy dela já aceita dispatch).
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - id: dependabot
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: Merge se patch/minor, com a CI verde
+        if: |
+          (steps.dependabot.outputs.package-ecosystem == 'npm' || steps.dependabot.outputs.package-ecosystem == 'github-actions') &&
+          (steps.dependabot.outputs.update-type == 'version-update:semver-patch' || steps.dependabot.outputs.update-type == 'version-update:semver-minor')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          estado="pending"
+          for i in $(seq 1 60); do
+            estado=$(gh api "repos/${{ github.repository }}/commits/$SHA/check-runs?per_page=100" --jq '[.check_runs[] | select(.name == "validate")] | {ok: map(select(.status == "completed" and .conclusion == "success")) | length, bad: map(select(.status == "completed" and .conclusion != "success")) | length} | if .bad > 0 then "completed/failure" elif .ok >= 1 then "completed/success" else "pending" end')
+            case "$estado" in
+              completed/success) break ;;
+              completed/failure|completed/cancelled|completed/timed_out|completed/action_required|completed/skipped)
+                echo "CI terminou sem sucesso: $estado"; exit 1 ;;
+              *) sleep 10 ;;
+            esac
+          done
+          if [ "$estado" != "completed/success" ]; then echo "CI não concluiu a tempo: $estado"; exit 1; fi
+          atual=$(gh pr view "$PR_URL" --json headRefOid --jq .headRefOid)
+          if [ "$atual" != "$SHA" ]; then echo "head do PR mudou ($atual != $SHA); a rodada nova cuida"; exit 0; fi
+          gh pr merge "$PR_URL" --squash --delete-branch
+          gh workflow run ci.yml --ref master

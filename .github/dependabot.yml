@@ -2,6 +2,8 @@ version: 2
 updates:
   # vite/cf fixados no package.json + lockfile versionado: o bump chega
   # como PR para revisar o diff do lockfile (nada de `latest` no CI).
+  # Patch/minor com CI verde mergeia sozinho (dependabot-auto-merge.yml);
+  # major continua manual.
   - package-ecosystem: github-actions
     directory: /
     schedule:
